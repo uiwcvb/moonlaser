@@ -1,31 +1,43 @@
-# 项目申报书 — moonlaser
+# MoonBit 激光切割与绘图仪路径优化引擎（moonlaser） · 项目申报书
 
-## 基本信息
+**1、项目名称**
 
-- **项目名称**：`moonlaser`
-- **仓库地址**：`https://github.com/uiwcvb/moonlaser`
-- **开源协议**：Apache-2.0
-- **参赛方向**：2026 MoonBit 国产基础软件开源大赛 - 12月黑客松（新项目申报）
+MoonBit 激光切割与绘图仪路径优化引擎（moonlaser）
 
-## 项目简介
+**2、项目简介**
 
-`moonlaser` 是一个纯 MoonBit 实现的 **激光切割与矢量绘图仪路径优化及切缝补偿引擎**（核心库零 FFI、零第三方依赖，可编译 `native` / `wasm` / `wasm-gc` / `js`）。
+`moonlaser` 是一个纯 MoonBit 实现的 2D 激光切割与矢量绘图仪路径优化及切缝补偿引擎，核心库零 FFI、零第三方依赖，可编译 `native`、`wasm`、`wasm-gc` 与 `js` 四个后端。项目围绕激光切割与笔式绘图仪在真实生产中的重线烧焦、切缝尺寸偏差、外框先切掉落与空程耗时问题，交付可验证的向量路径优化管线与 GRBL G-code 生成校验器。目前已完成 6 个核心模块及 CLI，13 项单元与不变量测试在 `native` / `wasm-gc` / `js` 全后端通过，Apache-2.0 许可。
 
-针对实际激光切割与 CNC 绘图仪工作流中的四大工程痛点提供端到端解决方案：
+**3、项目方向，通用性说明**
 
-1. **共享边重线去重（Overcut Removal）**：对相邻零件共线重叠边进行规范化投影与一维区间合并，防止激光重复切割烧焦板材。
-2. **切缝补偿与微连接桥（Kerf Compensation & Tab Bridges）**：基于嵌套深度自动识别外轮廓与内孔，外轮廓外扩 `+kerf/2`、内孔内缩 `-kerf/2`（带 Miter Limit 斜接/倒角降级），并支持按间距自动切出防掉落微连接桥。
-3. **图层隐线消除（Hidden-Line Occlusion）**：按绘图顺序执行线段对上层闭合多边形的布尔差集裁剪，将多层遮挡图形转换为干净的单线稿。
-4. **Inside-First 拓扑排序 + 双向 TSP 优化 + GRBL G-code 校验输出**：严格保证内孔先于外轮廓切割，结合闭合环入口点旋转、双向最近邻与依赖安全 2-opt 缩短空程，最后输出并通过 GRBL 安全不变量校验。
+属「工具库 + 数据处理 + 开发者工具」方向的基础几何与 CAM 工具库。2D 矢量路径清理、共线去重、内外轮廓切缝偏置与拓扑排序是激光切割、刻字机、PCB 轮廓铣削和笔式绘图仪的通用底层需求；经 `mooncakes.io` 与 GitHub 检索确认，MoonBit 生态尚无同类激光/绘图仪路径优化与切缝补偿实现。
 
-## 实测数据与验证结果
+**4、预期使用场景**
 
-- **全目标检查与测试**：`moon check --deny-warn --target all` 零警告通过；`moon test --deny-warn` 在 `native`、`wasm-gc`、`js` 三个后端均 **13/13 全部通过**。
-- **真实 SVG 夹具实测**（`moon run cmd/main -- benchmark`）：
-  - `finger_joint_box.svg`：消除 **13 段共享重线（节省 270 mm 切长）**，空程 `668.986 mm -> 381.347 mm`（**-42.996%**），`Inside-First = true`。
-  - `mechanical_gasket.svg`：空程 `913.697 mm -> 424.33 mm`（**-53.559%**），`Inside-First = true`。
-  - `overlapping_buildings.svg`：隐线裁剪 + 排序后空程 `1122.636 mm -> 468.859 mm`（**-58.236%**），`Inside-First = true`。
+场景一：拼接件与木盒板材激光切割。对相邻零件的共享共线边做一维区间合并去重，避免同一条边被激光切两次导致碳化烧焦（内置夹具实测消除 13 段重线、节省 270 mm 切长）。
 
-## 原创性声明
+场景二：精密结构件与机械垫片加工。自动识别外轮廓与内孔嵌套层级，外轮廓外扩 `+kerf/2`、内孔内缩 `-kerf/2`，并严格按 Inside-First 拓扑顺序先切内孔再切外框，防止零件提前掉入蜂窝板。
 
-本项目为 **100% 原创**，所有几何内核、SVG 解析/导出、共线区间去重、切缝偏置、隐线消除、拓扑 TSP 排序及 GRBL G-code 校验器均由纯 MoonBit 自主编写，经 `mooncakes.io` 与 GitHub `language:MoonBit` 查重确认无同类激光路径优化/切缝补偿引擎。
+场景三：绘图仪与多图层矢量线稿输出。按 SVG 图层顺序执行隐线消除（线段对上层闭合多边形布尔差集裁剪），生成无遮挡的干净单线稿，并通过 TSP 空程排序大幅减少抬笔空跑（实测空程缩短 42.996%–58.236%）。
+
+场景四：GRBL 激光机直接投产。内置标准 GRBL G-code 生成与安全不变量校验，确保 `G21`/`G90` 声明完整、激光关闭（`M5`）才执行 `G0` 空移、激光开启（`M3`）才执行 `G1` 切割。
+
+**5、拟实现的核心功能**
+
+- 纯 MoonBit SVG 解析与导出：支持 `<path>`（含三次/二次贝塞尔曲线自适应展平）、基本图元与嵌套 `<g transform>` 变换，支持生成切割 SVG 及红线空程可视化叠加 SVG。
+- 几何预处理与加工增强：共线共享边区间去重、内外轮廓切缝偏置（含 Miter Limit 倒角降级）、按间距自动插入防掉落微连接桥（Tab Bridges）、图层隐线消除与 Douglas-Peucker 抽稀。
+- 拓扑路径规划与 G-code 校验：端点合并 `line_merge`、严格 Inside-First 依赖安全最近邻 + 闭合环入口点旋转 + 2-opt 排序，以及 GRBL G-code 生成与安全校验。
+- 双形态交付：纯核心库 API 与 CLI 工具（含 `benchmark` 基准套件及渐进披露 `skill` 自举指引）。
+
+**6、是否为原创项目、移植项目或参考已有开源项目**
+
+本项目为 100% 原创纯 MoonBit 实现。工程功能与工作流理念参考成熟生态工具 `vpype` 与 `Clipper2`，未复制或翻译其任何源码；全部 2D 几何内核、SVG 解析器、共线区间去重、偏置算法、隐线裁剪、拓扑排序及 G-code 校验器均为自主编写。
+
+**7、参考项目名称、来源链接和许可证**
+
+- 参考项目一：`vpype`（来源：https://github.com/abey79/vpype ，MIT 许可证）——参考矢量路径合并、排序与隐线消除工作流概念。
+- 参考项目二：`Clipper2`（来源：https://github.com/AngusJohnson/Clipper2 ，BSL-1.0 许可证）——参考切缝偏置与 Miter Limit 概念。
+
+**8、GitHub 仓库链接**
+
+https://github.com/uiwcvb/moonlaser
