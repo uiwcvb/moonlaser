@@ -106,6 +106,7 @@ fn main {
   let mut out_path : String? = None
   let mut visual_path : String? = None
   let mut gcode_path : String? = None
+  let mut json_mode = false
   let mut opt_cfg = @lib.default_optimize_config()
   let mut g_cfg = @lib.default_gcode_config()
 
@@ -166,6 +167,9 @@ fn main {
     } else if a == "--no-flip-y" {
       g_cfg = { ..g_cfg, flip_y: false, }
       i += 1
+    } else if a == "--json" {
+      json_mode = true
+      i += 1
     } else if !a.has_prefix("-") && input_path is None {
       input_path = Some(a)
       i += 1
@@ -191,7 +195,11 @@ fn main {
   match cmd {
     "optimize" | "dedup" | "kerf" | "occlude" => {
       let (opt_doc, report) = @lib.optimize_document(raw_doc, opt_cfg)
-      println(@lib.format_report(in_file, report))
+      if json_mode {
+        println(@lib.report_to_json(in_file, report))
+      } else {
+        println(@lib.format_report(in_file, report))
+      }
       match out_path {
         Some(p) => write_output_or_die(p, @lib.export_svg(opt_doc))
         None => ()

@@ -21,6 +21,28 @@ pub fn format_report(name : String, r : OptimizeReport) -> String {
 }
 
 ///|
+/// Serialize an OptimizeReport as deterministic JSON for CI & automation pipelines.
+pub fn report_to_json(name : String, r : OptimizeReport) -> String {
+  let sb = StringBuilder()
+  sb.write_string("{")
+  sb.write_string("\"name\":\"\{name}\",")
+  sb.write_string("\"raw_paths\":\{r.raw_paths},")
+  sb.write_string("\"optimized_paths\":\{r.optimized_paths},")
+  sb.write_string("\"raw_travel\":\{fmt_num(r.raw_travel)},")
+  sb.write_string("\"optimized_travel\":\{fmt_num(r.optimized_travel)},")
+  sb.write_string("\"travel_saved\":\{fmt_num(r.travel_saved)},")
+  sb.write_string(
+    "\"travel_reduction_pct\":\{fmt_num(r.travel_reduction_pct)},",
+  )
+  sb.write_string("\"cut_length\":\{fmt_num(r.cut_length)},")
+  sb.write_string("\"dedup_removed_segments\":\{r.dedup_removed_segments},")
+  sb.write_string("\"dedup_saved_length\":\{fmt_num(r.dedup_saved_length)},")
+  sb.write_string("\"inside_first_ok\":\{r.inside_first_ok}")
+  sb.write_string("}")
+  sb.to_string()
+}
+
+///|
 /// Compact single-line status bar inspired by ego-browser CLI conventions.
 pub fn format_status_line(cmd : String, r : OptimizeReport) -> String {
   "[moonlaser v0.1.0 \{cmd}: paths=\{r.raw_paths}->\{r.optimized_paths}, travel=\{fmt_num(r.raw_travel)}->\{fmt_num(r.optimized_travel)}mm (-\{fmt_num(r.travel_reduction_pct)}%), dedup_saved=\{fmt_num(r.dedup_saved_length)}mm, inside_first=\{r.inside_first_ok}]"

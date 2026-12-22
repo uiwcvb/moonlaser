@@ -88,6 +88,8 @@ pub fn pt(Double, Double) -> Point
 
 pub fn remove_hidden_lines(Document, eps? : Double) -> Document
 
+pub fn report_to_json(String, OptimizeReport) -> String
+
 pub fn reverse_points(Array[Point]) -> Array[Point]
 
 pub fn ring_interior_probe(Array[Point]) -> Point?

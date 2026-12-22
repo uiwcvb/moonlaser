@@ -276,6 +276,15 @@ test "kerf offset bevel fallback handles acute corners safely" {
 }
 
 ///|
+test "report_to_json emits machine-readable metrics" {
+  let results = @moonlaser.run_builtin_benchmarks()
+  let js = @moonlaser.report_to_json("box", results[0].1)
+  assert_true(js.contains("\"name\":\"box\""))
+  assert_true(js.contains("\"dedup_removed_segments\":13"))
+  assert_true(js.contains("\"inside_first_ok\":true"))
+}
+
+///|
 test "builtin benchmarks verify measurable improvements across all 3 fixtures" {
   let results = @moonlaser.run_builtin_benchmarks()
   assert_eq(results.length(), 3)
