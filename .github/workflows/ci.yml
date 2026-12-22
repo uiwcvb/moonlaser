@@ -16,6 +16,8 @@ jobs:
           echo "$HOME/.moon/bin" >> $GITHUB_PATH
       - name: moon version --all
         run: moon version --all
+      - name: moon update
+        run: moon update
       - name: moon check --deny-warn --target all
         run: moon check --deny-warn --target all
       - name: moon test --deny-warn --target all
