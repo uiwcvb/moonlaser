@@ -65,6 +65,46 @@ test "svg parser handles primitives, paths, transforms, and export round-trip" {
 }
 
 ///|
+test "svg elliptical arc (A/a) flattening follows arc geometry accurately" {
+  // SVG Y-down: sweep=1 (clockwise) from (0,0) to (20,0) arcs through (10, -10)
+  let pls_cw = @moonlaser.parse_svg_path_d(
+    "M 0 0 A 10 10 0 0 1 20 0",
+    "arc",
+    bezier_tol=0.05,
+  )
+  assert_eq(pls_cw.length(), 1)
+  assert_true(pls_cw[0].points.length() >= 8)
+  assert_eq(pls_cw[0].points[0], @moonlaser.pt(0.0, 0.0))
+  assert_eq(
+    pls_cw[0].points[pls_cw[0].points.length() - 1],
+    @moonlaser.pt(20.0, 0.0),
+  )
+  let mut min_y = 0.0
+  for p in pls_cw[0].points {
+    if p.y < min_y {
+      min_y = p.y
+    }
+  }
+  assert_true(approx(min_y, -10.0, 0.1))
+  assert_true(
+    approx(@moonlaser.polyline_length(pls_cw[0]), @math.PI * 10.0, 0.3),
+  )
+  // sweep=0 (CCW) arcs through (10, +10)
+  let pls_ccw = @moonlaser.parse_svg_path_d(
+    "M 0 0 A 10 10 0 0 0 20 0",
+    "arc",
+    bezier_tol=0.05,
+  )
+  let mut max_y = 0.0
+  for p in pls_ccw[0].points {
+    if p.y > max_y {
+      max_y = p.y
+    }
+  }
+  assert_true(approx(max_y, 10.0, 0.1))
+}
+
+///|
 test "svg cubic and quadratic bezier flattening" {
   let pls = @moonlaser.parse_svg_path_d(
     "M 0 0 C 0 20 20 20 20 0",

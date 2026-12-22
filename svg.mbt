@@ -203,6 +203,116 @@ fn parse_transform(spec : String) -> Mat2D {
 }
 
 ///|
+fn vec_angle(ux : Double, uy : Double, vx : Double, vy : Double) -> Double {
+  let sign = if ux * vy - uy * vx < 0.0 { -1.0 } else { 1.0 }
+  let dot_val = ux * vx + uy * vy
+  let len = @math.hypot(ux, uy) * @math.hypot(vx, vy)
+  if len <= 1.0e-12 {
+    return 0.0
+  }
+  let mut ratio = dot_val / len
+  if ratio > 1.0 {
+    ratio = 1.0
+  } else if ratio < -1.0 {
+    ratio = -1.0
+  }
+  sign * @math.acos(ratio)
+}
+
+///|
+/// Flatten an SVG elliptical arc (W3C SVG 1.1 Appendix F.6.5/F.6.6 endpoint-to-center).
+fn flatten_arc(
+  p0 : Point,
+  rx_in : Double,
+  ry_in : Double,
+  x_rot_deg : Double,
+  large_arc : Bool,
+  sweep : Bool,
+  p1 : Point,
+  tol : Double,
+  out : Array[Point],
+) -> Unit {
+  if point_near(p0, p1, 1.0e-7) {
+    return
+  }
+  let mut rx = abs_d(rx_in)
+  let mut ry = abs_d(ry_in)
+  if rx <= 1.0e-9 || ry <= 1.0e-9 {
+    out.push(p1)
+    return
+  }
+  let phi = x_rot_deg * @math.PI / 180.0
+  let cos_phi = @math.cos(phi)
+  let sin_phi = @math.sin(phi)
+  let dx2 = (p0.x - p1.x) * 0.5
+  let dy2 = (p0.y - p1.y) * 0.5
+  let x1p = cos_phi * dx2 + sin_phi * dy2
+  let y1p = -sin_phi * dx2 + cos_phi * dy2
+
+  let rx2 = rx * rx
+  let ry2 = ry * ry
+  let x1p2 = x1p * x1p
+  let y1p2 = y1p * y1p
+  let lambda = x1p2 / rx2 + y1p2 / ry2
+  if lambda > 1.0 {
+    let s = lambda.sqrt()
+    rx = rx * s
+    ry = ry * s
+  }
+  let rx2_s = rx * rx
+  let ry2_s = ry * ry
+  let num = max_d(0.0, rx2_s * ry2_s - rx2_s * y1p2 - ry2_s * x1p2)
+  let den = rx2_s * y1p2 + ry2_s * x1p2
+  let factor = if den <= 1.0e-12 { 0.0 } else { (num / den).sqrt() }
+  let sign = if large_arc == sweep { -1.0 } else { 1.0 }
+  let cxp = sign * factor * (rx * y1p / ry)
+  let cyp = sign * factor * (-ry * x1p / rx)
+  let cx = cos_phi * cxp - sin_phi * cyp + (p0.x + p1.x) * 0.5
+  let cy = sin_phi * cxp + cos_phi * cyp + (p0.y + p1.y) * 0.5
+
+  let ux = (x1p - cxp) / rx
+  let uy = (y1p - cyp) / ry
+  let vx = (-x1p - cxp) / rx
+  let vy = (-y1p - cyp) / ry
+  let theta1 = vec_angle(1.0, 0.0, ux, uy)
+  let mut dtheta = vec_angle(ux, uy, vx, vy)
+  if !sweep && dtheta > 0.0 {
+    dtheta -= 2.0 * @math.PI
+  } else if sweep && dtheta < 0.0 {
+    dtheta += 2.0 * @math.PI
+  }
+
+  let r_max = max_d(rx, ry)
+  let seg_by_tol = if r_max > tol && tol > 1.0e-5 {
+    let cos_half = max_d(-1.0, min_d(1.0, 1.0 - tol / r_max))
+    let max_step = max_d(0.05, 2.0 * @math.acos(cos_half))
+    @math.ceil(abs_d(dtheta) / max_step).to_int()
+  } else {
+    16
+  }
+  let steps = if seg_by_tol < 4 {
+    4
+  } else if seg_by_tol > 128 {
+    128
+  } else {
+    seg_by_tol
+  }
+  for k = 1; k <= steps; k = k + 1 {
+    if k == steps {
+      out.push(p1)
+    } else {
+      let t = k.to_double() / steps.to_double()
+      let ang = theta1 + dtheta * t
+      let ex = rx * @math.cos(ang)
+      let ey = ry * @math.sin(ang)
+      out.push(
+        pt(cos_phi * ex - sin_phi * ey + cx, sin_phi * ex + cos_phi * ey + cy),
+      )
+    }
+  }
+}
+
+///|
 /// Flatten cubic Bezier curve recursively by midpoint flatness error.
 fn flatten_cubic(
   p0 : Point,
@@ -548,6 +658,50 @@ pub fn parse_svg_path_d(
             last_ctrl = Some(p1)
             last_cmd = active_cmd
             idx += 2
+          }
+          _ => idx += 1
+        }
+      }
+      'A' | 'a' => {
+        if idx + 6 >= n {
+          break
+        }
+        match
+          (
+            tokens[idx],
+            tokens[idx + 1],
+            tokens[idx + 2],
+            tokens[idx + 3],
+            tokens[idx + 4],
+            tokens[idx + 5],
+            tokens[idx + 6],
+          ) {
+          (
+            Num(rx),
+            Num(ry),
+            Num(rot),
+            Num(large_f),
+            Num(sweep_f),
+            Num(x),
+            Num(y),
+          ) => {
+            let rel = active_cmd == 'a'
+            let target = if rel { pt(cur.x + x, cur.y + y) } else { pt(x, y) }
+            flatten_arc(
+              cur,
+              rx,
+              ry,
+              rot,
+              abs_d(large_f) > 0.5,
+              abs_d(sweep_f) > 0.5,
+              target,
+              bezier_tol,
+              cur_pts,
+            )
+            cur = target
+            last_ctrl = None
+            last_cmd = active_cmd
+            idx += 7
           }
           _ => idx += 1
         }
