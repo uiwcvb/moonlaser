@@ -1,12 +1,125 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "uiwcvb/moonlaser"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
+pub fn abs_area(Array[Point]) -> Double
+
+pub fn abs_d(Double) -> Double
+
+pub fn bbox_contains_point(BBox, Point, Double) -> Bool
+
+pub fn bbox_of_points(Array[Point]) -> BBox?
+
+pub fn bbox_overlaps(BBox, BBox, Double) -> Bool
+
+pub fn clean_ring(Array[Point], Double) -> Array[Point]
+
+pub fn cross(Double, Double, Double, Double) -> Double
+
+pub fn dist(Point, Point) -> Double
+
+pub fn dist2(Point, Point) -> Double
+
+pub fn dot(Double, Double, Double, Double) -> Double
+
+pub fn ensure_winding(Array[Point], Bool) -> Array[Point]
+
+pub fn export_svg(Document) -> String
+
+pub fn export_visual_svg(Document) -> String
+
+pub fn max_d(Double, Double) -> Double
+
+pub fn min_d(Double, Double) -> Double
+
+pub fn parse_svg(String, circle_segments? : Int32, bezier_tol? : Double) -> Document
+
+pub fn parse_svg_path_d(String, String, bezier_tol? : Double) -> Array[Polyline]
+
+pub fn point_in_ring(Point, Array[Point]) -> Bool
+
+pub fn point_near(Point, Point, Double) -> Bool
+
+pub fn point_on_segment(Point, Point, Point, Double) -> Bool
+
+pub fn point_strictly_in_ring(Point, Array[Point], Double) -> Bool
+
+pub fn point_to_segment_dist(Point, Point, Point) -> Double
+
+pub fn polyline_length(Polyline) -> Double
+
+pub fn polyline_to_segments(Polyline) -> Array[Segment]
+
+pub fn pt(Double, Double) -> Point
+
+pub fn reverse_points(Array[Point]) -> Array[Point]
+
+pub fn ring_interior_probe(Array[Point]) -> Point?
+
+pub fn segment_intersection_t(Point, Point, Point, Point, Double) -> Double?
+
+pub fn signed_area(Array[Point]) -> Double
+
+pub fn simplify_points(Array[Point], Double) -> Array[Point]
+
 pub fn version() -> String
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct BBox {
+  min_x : Double
+  min_y : Double
+  max_x : Double
+  max_y : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Document {
+  width : Double
+  height : Double
+  polylines : Array[Polyline]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PathRole {
+  OuterContour
+  InnerHole
+  OpenStroke
+  TabBridge
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Point {
+  x : Double
+  y : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Polygon {
+  outer : Array[Point]
+  holes : Array[Array[Point]]
+  layer : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Polyline {
+  points : Array[Point]
+  closed : Bool
+  layer : String
+  role : PathRole
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Segment {
+  a : Point
+  b : Point
+}
 
 // Type aliases
 
