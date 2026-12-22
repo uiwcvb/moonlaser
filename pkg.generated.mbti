@@ -10,6 +10,8 @@ pub fn abs_area(Array[Point]) -> Double
 
 pub fn abs_d(Double) -> Double
 
+pub fn agent_skill_guide() -> String
+
 pub fn apply_kerf_to_doc(Document, Double) -> Document
 
 pub fn apply_tabs_to_doc(Document, Double, Double) -> Document
@@ -45,6 +47,10 @@ pub fn ensure_winding(Array[Point], Bool) -> Array[Point]
 pub fn export_svg(Document) -> String
 
 pub fn export_visual_svg(Document) -> String
+
+pub fn format_report(String, OptimizeReport) -> String
+
+pub fn format_status_line(String, OptimizeReport) -> String
 
 pub fn insert_tabs(Polyline, Double, Double) -> Array[Polyline]
 
@@ -85,6 +91,8 @@ pub fn remove_hidden_lines(Document, eps? : Double) -> Document
 pub fn reverse_points(Array[Point]) -> Array[Point]
 
 pub fn ring_interior_probe(Array[Point]) -> Point?
+
+pub fn run_builtin_benchmarks() -> Array[(String, OptimizeReport)]
 
 pub fn segment_intersection_t(Point, Point, Point, Point, Double) -> Double?
 

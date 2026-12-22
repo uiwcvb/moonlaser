@@ -1,6 +1,7 @@
 import {
   "uiwcvb/moonlaser" @lib,
   "moonbitlang/core/env",
+  "moonbitlang/core/string",
   "moonbitlang/x/fs",
 }
 
