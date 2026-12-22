@@ -10,15 +10,29 @@ pub fn abs_area(Array[Point]) -> Double
 
 pub fn abs_d(Double) -> Double
 
+pub fn apply_kerf_to_doc(Document, Double) -> Document
+
+pub fn apply_tabs_to_doc(Document, Double, Double) -> Document
+
 pub fn bbox_contains_point(BBox, Point, Double) -> Bool
 
 pub fn bbox_of_points(Array[Point]) -> BBox?
 
 pub fn bbox_overlaps(BBox, BBox, Double) -> Bool
 
+pub fn chain_segments(Array[(Segment, String, PathRole)], Double) -> Array[Polyline]
+
+pub fn classify_roles(Array[Polyline]) -> Array[Polyline]
+
 pub fn clean_ring(Array[Point], Double) -> Array[Point]
 
 pub fn cross(Double, Double, Double, Double) -> Double
+
+pub fn deduplicate_shared_edges(Document, eps? : Double) -> (Document, DedupStats)
+
+pub fn default_gcode_config() -> GCodeConfig
+
+pub fn default_optimize_config() -> OptimizeConfig
 
 pub fn dist(Point, Point) -> Double
 
@@ -32,9 +46,19 @@ pub fn export_svg(Document) -> String
 
 pub fn export_visual_svg(Document) -> String
 
+pub fn insert_tabs(Polyline, Double, Double) -> Array[Polyline]
+
+pub fn kerf_offset_ring(Array[Point], Double, miter_limit? : Double) -> Array[Point]
+
+pub fn line_merge(Array[Polyline], tol? : Double) -> Array[Polyline]
+
+pub fn line_sort(Array[Polyline], start_point? : Point, inside_first? : Bool) -> Array[Polyline]
+
 pub fn max_d(Double, Double) -> Double
 
 pub fn min_d(Double, Double) -> Double
+
+pub fn optimize_document(Document, OptimizeConfig) -> (Document, OptimizeReport)
 
 pub fn parse_svg(String, circle_segments? : Int32, bezier_tol? : Double) -> Document
 
@@ -56,6 +80,8 @@ pub fn polyline_to_segments(Polyline) -> Array[Segment]
 
 pub fn pt(Double, Double) -> Point
 
+pub fn remove_hidden_lines(Document, eps? : Double) -> Document
+
 pub fn reverse_points(Array[Point]) -> Array[Point]
 
 pub fn ring_interior_probe(Array[Point]) -> Point?
@@ -65,6 +91,16 @@ pub fn segment_intersection_t(Point, Point, Point, Point, Double) -> Double?
 pub fn signed_area(Array[Point]) -> Double
 
 pub fn simplify_points(Array[Point], Double) -> Array[Point]
+
+pub fn to_grbl_gcode(Document, GCodeConfig) -> String
+
+pub fn total_cut_length(Array[Polyline]) -> Double
+
+pub fn total_travel_distance(Array[Polyline], Point) -> Double
+
+pub fn validate_grbl_gcode(String) -> Result[GCodeStats, String]
+
+pub fn verify_inside_first(Array[Polyline]) -> Bool
 
 pub fn version() -> String
 
@@ -80,10 +116,70 @@ pub(all) struct BBox {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct DedupStats {
+  input_segments : Int32
+  output_segments : Int32
+  removed_segments : Int32
+  input_length : Double
+  output_length : Double
+  saved_length : Double
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Document {
   width : Double
   height : Double
   polylines : Array[Polyline]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GCodeConfig {
+  feed_rate : Double
+  travel_rate : Double
+  laser_power : Int32
+  passes : Int32
+  flip_y : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GCodeStats {
+  g0_moves : Int32
+  g1_moves : Int32
+  m3_count : Int32
+  m5_count : Int32
+  has_units_mm : Bool
+  has_absolute_mode : Bool
+  has_program_end : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OptimizeConfig {
+  dedup : Bool
+  dedup_eps : Double
+  kerf_width : Double
+  tab_width : Double
+  tab_spacing : Double
+  occlude : Bool
+  merge_tol : Double
+  simplify_tol : Double
+  inside_first : Bool
+  start_point : Point
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OptimizeReport {
+  raw_paths : Int32
+  optimized_paths : Int32
+  raw_travel : Double
+  optimized_travel : Double
+  travel_saved : Double
+  travel_reduction_pct : Double
+  cut_length : Double
+  dedup_removed_segments : Int32
+  dedup_saved_length : Double
+  pen_lifts_before : Int32
+  pen_lifts_after : Int32
+  inside_first_ok : Bool
 }
 
 #derive(Eq, @debug.Debug)
