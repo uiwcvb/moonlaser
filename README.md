@@ -22,7 +22,7 @@ Raw SVG exports from CAD tools, Inkscape, or generative scripts routinely waste 
 | Module | Purpose |
 | --- | --- |
 | [geom.mbt](geom.mbt) | 2D geometry kernel: signed area, winding normalization, winding-number point-in-ring, segment intersection, Douglas-Peucker simplification |
-| [svg.mbt](svg.mbt) | Pure MoonBit SVG parser (`<path>` `M/m/L/l/H/h/V/v/Z/z/C/c/Q/q/S/s/T/t`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, nested `<g transform>`) + cut-ready SVG & visual rapid-travel overlay SVG exporter |
+| [svg.mbt](svg.mbt) | Pure MoonBit SVG parser (`<path>` `M/m/L/l/H/h/V/v/Z/z/C/c/Q/q/S/s/T/t/A/a`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, nested `<g transform>`) + cut-ready SVG & visual rapid-travel overlay SVG exporter |
 | [dedup.mbt](dedup.mbt) | Collinear shared-edge deduplication via canonical line normalization + 1D interval merging + segment re-chaining |
 | [offset.mbt](offset.mbt) | Automatic nesting role classification (`OuterContour` vs `InnerHole`), signed-area kerf compensation (`+kerf/2` outer, `-kerf/2` hole) with miter-limit bevel fallback, and holding tab/bridge insertion |
 | [occlude.mbt](occlude.mbt) | Painter's-order hidden-line removal (segment-vs-polygon boolean subtraction) |
@@ -39,6 +39,7 @@ Raw SVG exports from CAD tools, Inkscape, or generative scripts routinely waste 
 | `examples/finger_joint_box.svg` | `dedup` + `kerf 0.2mm` + `sort` | `8 -> 9` | `1005.848 mm` | **13 segs (270 mm)** | `668.986 -> 381.347 mm` (**-42.996%**) | `true` |
 | `examples/mechanical_gasket.svg` | `inside-first` + `kerf 0.2mm` + `sort` | `9 -> 9` | `964.951 mm` | `0` | `913.697 -> 424.33 mm` (**-53.559%**) | `true` |
 | `examples/overlapping_buildings.svg` | `occlude` + `sort` | `10 -> 13` | `1473.446 mm` | `0` | `1122.636 -> 468.859 mm` (**-58.236%**) | `true` |
+| `examples/arc_bracket.svg` | `A`-arcs + `kerf 0.2mm` + `inside-first` | `8 -> 8` | `1060.882 mm` | `0` | `814.854 -> 460.68 mm` (**-43.465%**) | `true` |
 
 With holding tabs (`--kerf 0.2 --tabs 0.8 --tab-spacing 40`) on `examples/mechanical_gasket.svg`, rapid travel drops `913.697 -> 418.441 mm` (**-54.204%**) and validated GRBL G-code is emitted (`G0=23, G1=249, M3/M5=22/23`).
 

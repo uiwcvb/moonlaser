@@ -124,6 +124,18 @@ pub fn run_builtin_benchmarks() -> Array[(String, OptimizeReport)] {
     #|  <circle cx="132.5" cy="78" r="14" />
     #|</svg>
 
+  let bracket_svg =
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="220" height="160" viewBox="0 0 220 160">
+    #|  <path d="M 35 20 L 185 20 A 15 15 0 0 1 200 35 L 200 125 A 15 15 0 0 1 185 140 L 35 140 A 15 15 0 0 1 20 125 L 20 35 A 15 15 0 0 1 35 20 Z" />
+    #|  <circle cx="182" cy="122" r="4.5" />
+    #|  <circle cx="38" cy="38" r="4.5" />
+    #|  <path d="M 135 65 L 165 65 A 10 10 0 0 1 175 75 L 175 85 A 10 10 0 0 1 165 95 L 135 95 A 10 10 0 0 1 125 85 L 125 75 A 10 10 0 0 1 135 65 Z" />
+    #|  <circle cx="95" cy="80" r="22" />
+    #|  <circle cx="182" cy="38" r="4.5" />
+    #|  <circle cx="38" cy="122" r="4.5" />
+    #|  <path d="M 50 65 L 62 65 A 6 6 0 0 1 68 71 L 68 89 A 6 6 0 0 1 62 95 L 50 95 A 6 6 0 0 1 44 89 L 44 71 A 6 6 0 0 1 50 65 Z" />
+    #|</svg>
+
   let cfg_box = { ..default_optimize_config(), kerf_width: 0.2, }
   let (_, r_box) = optimize_document(parse_svg(box_svg), cfg_box)
 
@@ -133,9 +145,13 @@ pub fn run_builtin_benchmarks() -> Array[(String, OptimizeReport)] {
   let cfg_occ = { ..default_optimize_config(), dedup: false, occlude: true, }
   let (_, r_occ) = optimize_document(parse_svg(buildings_svg), cfg_occ)
 
+  let cfg_bracket = { ..default_optimize_config(), kerf_width: 0.2, }
+  let (_, r_bracket) = optimize_document(parse_svg(bracket_svg), cfg_bracket)
+
   [
     ("finger_joint_box (dedup + kerf 0.2mm + sort)", r_box),
     ("mechanical_gasket (inside-first + kerf 0.2mm + sort)", r_gasket),
     ("overlapping_buildings (hidden-line occlusion + sort)", r_occ),
+    ("arc_bracket (SVG A-arcs + kerf 0.2mm + inside-first)", r_bracket),
   ]
 }

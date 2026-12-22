@@ -285,9 +285,9 @@ test "report_to_json emits machine-readable metrics" {
 }
 
 ///|
-test "builtin benchmarks verify measurable improvements across all 3 fixtures" {
+test "builtin benchmarks verify measurable improvements across all 4 fixtures" {
   let results = @moonlaser.run_builtin_benchmarks()
-  assert_eq(results.length(), 3)
+  assert_eq(results.length(), 4)
   // Fixture 1: finger_joint_box has shared edges removed
   assert_true(results[0].1.dedup_removed_segments > 0)
   assert_true(results[0].1.dedup_saved_length > 100.0)
@@ -297,4 +297,7 @@ test "builtin benchmarks verify measurable improvements across all 3 fixtures" {
   assert_true(results[1].1.optimized_travel < results[1].1.raw_travel)
   // Fixture 3: overlapping_buildings removes hidden interior segments
   assert_true(results[2].1.cut_length > 0.0)
+  // Fixture 4: arc_bracket exercises elliptical arcs + kerf + inside-first travel reduction
+  assert_true(results[3].1.inside_first_ok)
+  assert_true(results[3].1.optimized_travel < results[3].1.raw_travel)
 }
