@@ -1,0 +1,7 @@
+import {
+  "uiwcvb/moonlaser" @lib,
+  "moonbitlang/core/env",
+  "moonbitlang/x/fs",
+}
+
+pkgtype(kind: "executable")

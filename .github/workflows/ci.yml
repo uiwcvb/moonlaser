@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install MoonBit
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> $GITHUB_PATH
+      - name: moon version --all
+        run: moon version --all
+      - name: moon check --deny-warn --target all
+        run: moon check --deny-warn --target all
+      - name: moon test --deny-warn --target all
+        run: moon test --deny-warn --target all
+      - name: moon build --target all
+        run: moon build --target all
+      - name: moon info
+        run: moon info
+      - name: git diff --exit-code (moon info)
+        run: git diff --exit-code
+      - name: moon fmt
+        run: moon fmt
+      - name: git diff --exit-code (moon fmt)
+        run: git diff --exit-code
+      - name: moon run cmd/main -- benchmark
+        run: moon run cmd/main -- benchmark
