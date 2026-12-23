@@ -48,6 +48,8 @@ pub fn export_svg(Document) -> String
 
 pub fn export_visual_svg(Document) -> String
 
+pub fn fmt_num(Double) -> String
+
 pub fn format_report(String, OptimizeReport) -> String
 
 pub fn format_status_line(String, OptimizeReport) -> String
@@ -66,7 +68,7 @@ pub fn min_d(Double, Double) -> Double
 
 pub fn optimize_document(Document, OptimizeConfig) -> (Document, OptimizeReport)
 
-pub fn parse_svg(String, circle_segments? : Int32, bezier_tol? : Double) -> Document
+pub fn parse_svg(String, circle_segments? : Int32, bezier_tol? : Double, dpi? : Double, user_unit_mm? : Double) -> Document
 
 pub fn parse_svg_path_d(String, String, bezier_tol? : Double) -> Array[Polyline]
 
@@ -139,6 +141,9 @@ pub(all) struct DedupStats {
 pub(all) struct Document {
   width : Double
   height : Double
+  scale_x : Double
+  scale_y : Double
+  unit_note : String
   polylines : Array[Polyline]
 }
 
@@ -160,6 +165,12 @@ pub(all) struct GCodeStats {
   has_units_mm : Bool
   has_absolute_mode : Bool
   has_program_end : Bool
+  cut_min_x : Double
+  cut_min_y : Double
+  cut_max_x : Double
+  cut_max_y : Double
+  cut_width : Double
+  cut_height : Double
 }
 
 #derive(Eq, @debug.Debug)
@@ -178,6 +189,9 @@ pub(all) struct OptimizeConfig {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct OptimizeReport {
+  canvas_width_mm : Double
+  canvas_height_mm : Double
+  unit_note : String
   raw_paths : Int32
   optimized_paths : Int32
   raw_travel : Double

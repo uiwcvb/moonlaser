@@ -114,11 +114,7 @@ pub fn kerf_offset_ring(
 /// - OpenStroke stays untouched
 pub fn apply_kerf_to_doc(doc : Document, kerf_width : Double) -> Document {
   if abs_d(kerf_width) <= 1.0e-9 {
-    return {
-      width: doc.width,
-      height: doc.height,
-      polylines: classify_roles(doc.polylines),
-    }
+    return { ..doc, polylines: classify_roles(doc.polylines), }
   }
   let classified = classify_roles(doc.polylines)
   let half = kerf_width * 0.5
@@ -140,7 +136,7 @@ pub fn apply_kerf_to_doc(doc : Document, kerf_width : Double) -> Document {
       OpenStroke | TabBridge => out.push(pl)
     }
   }
-  { width: doc.width, height: doc.height, polylines: out, }
+  { ..doc, polylines: out, }
 }
 
 ///|
@@ -250,5 +246,5 @@ pub fn apply_tabs_to_doc(
       out.push(pl)
     }
   }
-  { width: doc.width, height: doc.height, polylines: out, }
+  { ..doc, polylines: out, }
 }

@@ -54,11 +54,14 @@ pub(all) struct Polygon {
 }
 
 ///|
-/// Parsed vector document with canvas bounds and polylines.
+/// Parsed vector document with physical millimeter bounds, unit scaling metadata, and polylines.
 #derive(Eq, @debug.Debug)
 pub(all) struct Document {
   width : Double
   height : Double
+  scale_x : Double
+  scale_y : Double
+  unit_note : String
   polylines : Array[Polyline]
 }
 

@@ -802,19 +802,280 @@ fn transform_polyline(pl : Polyline, m : Mat2D) -> Polyline {
 }
 
 ///|
-/// Parse an SVG XML string into a Document of polylines with hierarchical <g> transforms and layer IDs.
+/// Split an SVG length string like "100mm", "4in", "50%", or "200" into (value, unit_lowercase).
+fn split_length_unit(raw : String) -> (Double, String)? {
+  let s = raw.trim().to_owned()
+  if s.is_empty() {
+    return None
+  }
+  let chars = s.to_array()
+  let n = chars.length()
+  let mut i = 0
+  if chars[i] == '+' || chars[i] == '-' {
+    i += 1
+  }
+  let mut has_digit = false
+  let mut seen_dot = false
+  while i < n && (is_digit(chars[i]) || (!seen_dot && chars[i] == '.')) {
+    if is_digit(chars[i]) {
+      has_digit = true
+    } else {
+      seen_dot = true
+    }
+    i += 1
+  }
+  if !has_digit {
+    return None
+  }
+  if i < n && (chars[i] == 'e' || chars[i] == 'E') {
+    let exp_pos = i
+    i += 1
+    if i < n && (chars[i] == '+' || chars[i] == '-') {
+      i += 1
+    }
+    let mut exp_digits = false
+    while i < n && is_digit(chars[i]) {
+      exp_digits = true
+      i += 1
+    }
+    if !exp_digits {
+      i = exp_pos
+    }
+  }
+  let num_sb = StringBuilder()
+  for k = 0; k < i; k = k + 1 {
+    num_sb.write_char(chars[k])
+  }
+  let unit_sb = StringBuilder()
+  for k = i; k < n; k = k + 1 {
+    if !is_ws(chars[k]) {
+      unit_sb.write_char(chars[k])
+    }
+  }
+  let val = @string.parse_double(num_sb.to_string()) catch { _ => return None }
+  Some((val, unit_sb.to_string().to_lower()))
+}
+
+///|
+/// Convert an SVG length attribute into physical millimeters (mm).
+/// Returns Some((mm, unit_tag, is_explicit_physical)) or None for percentages/invalid strings.
+fn parse_svg_length_mm(
+  raw : String,
+  dpi : Double,
+  unitless_mm : Double,
+) -> (Double, String, Bool)? {
+  match split_length_unit(raw) {
+    None => None
+    Some((v, unit)) =>
+      match unit {
+        "mm" => Some((v, "mm", true))
+        "cm" => Some((v * 10.0, "cm", true))
+        "in" => Some((v * 25.4, "in", true))
+        "pt" => Some((v * (25.4 / 72.0), "pt", true))
+        "pc" => Some((v * (25.4 / 6.0), "pc", true))
+        "px" => Some((v * (25.4 / dpi), "px", true))
+        "" => Some((v * unitless_mm, "unitless", false))
+        _ => None
+      }
+  }
+}
+
+///|
+/// Parse an element coordinate/dimension into root user units so that multiplying by
+/// `root_scale` yields exact physical millimeters.
+fn parse_elem_coord(
+  raw : String,
+  dpi : Double,
+  root_scale : Double,
+  ref_vb_size : Double,
+) -> Double {
+  match split_length_unit(raw) {
+    None => 0.0
+    Some((v, unit)) => {
+      let safe_scale = if abs_d(root_scale) <= 1.0e-12 {
+        1.0
+      } else {
+        root_scale
+      }
+      match unit {
+        "" => v
+        "%" => v * 0.01 * ref_vb_size
+        "mm" => v / safe_scale
+        "cm" => v * 10.0 / safe_scale
+        "in" => v * 25.4 / safe_scale
+        "pt" => v * (25.4 / 72.0) / safe_scale
+        "pc" => v * (25.4 / 6.0) / safe_scale
+        "px" => v * (25.4 / dpi) / safe_scale
+        _ => v
+      }
+    }
+  }
+}
+
+///|
+fn parse_preserve_aspect_ratio(spec : String) -> (Bool, Double, Double, Bool) {
+  let parts : Array[String] = []
+  for tok in spec.split(" ") {
+    let t = tok.trim().to_owned()
+    if !t.is_empty() {
+      parts.push(t)
+    }
+  }
+  let mut idx = 0
+  if idx < parts.length() && parts[idx].to_lower() == "defer" {
+    idx += 1
+  }
+  if idx >= parts.length() {
+    return (false, 0.5, 0.5, false)
+  }
+  let align = parts[idx].to_lower()
+  if align == "none" {
+    return (true, 0.0, 0.0, false)
+  }
+  let ax = if align.has_prefix("xmin") {
+    0.0
+  } else if align.has_prefix("xmax") {
+    1.0
+  } else {
+    0.5
+  }
+  let ay = if align.contains("ymin") {
+    0.0
+  } else if align.contains("ymax") {
+    1.0
+  } else {
+    0.5
+  }
+  let is_slice = idx + 1 < parts.length() &&
+    parts[idx + 1].to_lower() == "slice"
+  (false, ax, ay, is_slice)
+}
+
+///|
+/// Build the root <svg> viewport-to-physical-millimeters affine transform.
+fn build_svg_root_transform(
+  attrs : Map[String, String],
+  dpi : Double,
+  user_unit_mm : Double?,
+) -> (Double, Double, Double, Double, Double, Double, Mat2D, String) {
+  let safe_dpi = if dpi > 0.0 { dpi } else { 96.0 }
+  let default_px_mm = 25.4 / safe_dpi
+  let unitless_mm = match user_unit_mm {
+    Some(u) if u > 0.0 => u
+    _ => default_px_mm
+  }
+
+  let vb_nums = match attrs.get("viewbox") {
+    Some(vb) => extract_numbers(vb)
+    None => []
+  }
+  let has_vb = vb_nums.length() >= 4 && vb_nums[2] > 0.0 && vb_nums[3] > 0.0
+  let vb_x = if has_vb { vb_nums[0] } else { 0.0 }
+  let vb_y = if has_vb { vb_nums[1] } else { 0.0 }
+  let vb_w = if has_vb { vb_nums[2] } else { 240.0 }
+  let vb_h = if has_vb { vb_nums[3] } else { 180.0 }
+
+  let w_parsed = match attrs.get("width") {
+    Some(w) => parse_svg_length_mm(w, safe_dpi, unitless_mm)
+    None => None
+  }
+  let h_parsed = match attrs.get("height") {
+    Some(h) => parse_svg_length_mm(h, safe_dpi, unitless_mm)
+    None => None
+  }
+
+  if has_vb {
+    let (phys_w, phys_h, src_desc) = match (w_parsed, h_parsed) {
+      (Some((pw, wu, _)), Some((ph, hu, _))) =>
+        (pw, ph, "explicit \{wu}/\{hu} + viewBox")
+      (Some((pw, wu, _)), None) =>
+        (pw, pw * (vb_h / vb_w), "explicit width(\{wu}) + viewBox aspect")
+      (None, Some((ph, hu, _))) =>
+        (ph * (vb_w / vb_h), ph, "explicit height(\{hu}) + viewBox aspect")
+      (None, None) => {
+        let s = unitless_mm
+        let note = match user_unit_mm {
+          Some(u) => "viewBox-only @ --unit-mm \{fmt_num(u)}"
+          None => "viewBox-only @ \{fmt_num(safe_dpi)} DPI"
+        }
+        (vb_w * s, vb_h * s, note)
+      }
+    }
+    let sx_raw = phys_w / vb_w
+    let sy_raw = phys_h / vb_h
+    let par_str = match attrs.get("preserveaspectratio") {
+      Some(p) => p
+      None => "xMidYMid meet"
+    }
+    let (is_none, ax, ay, is_slice) = parse_preserve_aspect_ratio(par_str)
+    let (sx, sy, tx, ty) = if is_none {
+      (sx_raw, sy_raw, -vb_x * sx_raw, -vb_y * sy_raw)
+    } else {
+      let s = if is_slice {
+        max_d(sx_raw, sy_raw)
+      } else {
+        min_d(sx_raw, sy_raw)
+      }
+      let extra_x = phys_w - vb_w * s
+      let extra_y = phys_h - vb_h * s
+      (s, s, ax * extra_x - vb_x * s, ay * extra_y - vb_y * s)
+    }
+    let mat : Mat2D = { a: sx, b: 0.0, c: 0.0, d: sy, e: tx, f: ty, }
+    let note = "\{src_desc} (\{fmt_num(phys_w)}x\{fmt_num(phys_h)}mm, scale=\{fmt_num(sx)} mm/u)"
+    (phys_w, phys_h, vb_w, vb_h, sx, sy, mat, note)
+  } else {
+    let phys_w = match w_parsed {
+      Some((pw, _, _)) => pw
+      None => 240.0 * unitless_mm
+    }
+    let phys_h = match h_parsed {
+      Some((ph, _, _)) => ph
+      None => 180.0 * unitless_mm
+    }
+    let s = unitless_mm
+    let note = match (w_parsed, h_parsed) {
+      (Some((_, wu, true)), Some((_, hu, true))) =>
+        "viewport \{wu}/\{hu} (\{fmt_num(phys_w)}x\{fmt_num(phys_h)}mm, unit=\{fmt_num(s)} mm/u)"
+      _ =>
+        match user_unit_mm {
+          Some(u) => "user-unit @ \{fmt_num(u)} mm/u"
+          None => "CSS px @ \{fmt_num(safe_dpi)} DPI (\{fmt_num(s)} mm/px)"
+        }
+    }
+    let mat : Mat2D = { a: s, b: 0.0, c: 0.0, d: s, e: 0.0, f: 0.0, }
+    (phys_w, phys_h, phys_w / s, phys_h / s, s, s, mat, note)
+  }
+}
+
+///|
+/// Parse an SVG XML string into a physical-millimeter Document with hierarchical <g> transforms,
+/// physical unit scaling (mm, cm, in, pt, pc, px), viewBox/preserveAspectRatio mapping, and layer IDs.
 pub fn parse_svg(
   svg : String,
   circle_segments~ : Int32 = 32,
-  bezier_tol~ : Double = 0.25,
+  bezier_tol~ : Double = 0.1,
+  dpi~ : Double = 96.0,
+  user_unit_mm? : Double,
 ) -> Document {
   let chars = svg.to_array()
   let n = chars.length()
+  let safe_dpi = if dpi > 0.0 { dpi } else { 96.0 }
+  let default_s = match user_unit_mm {
+    Some(u) if u > 0.0 => u
+    _ => 25.4 / safe_dpi
+  }
   let polylines : Array[Polyline] = []
-  let mat_stack : Array[Mat2D] = [mat_identity()]
+  let mut root_sx = default_s
+  let mut root_sy = default_s
+  let mut vb_w = 240.0
+  let mut vb_h = 180.0
+  let mut doc_w = 240.0 * default_s
+  let mut doc_h = 180.0 * default_s
+  let mut unit_note = "CSS px @ \{fmt_num(safe_dpi)} DPI"
+  let mat_stack : Array[Mat2D] = [
+    { a: default_s, b: 0.0, c: 0.0, d: default_s, e: 0.0, f: 0.0, },
+  ]
   let layer_stack : Array[String] = ["default"]
-  let mut doc_w = 240.0
-  let mut doc_h = 180.0
   let mut i = 0
 
   while i < n {
@@ -897,35 +1158,17 @@ pub fn parse_svg(
     let cur_layer = layer_stack[layer_stack.length() - 1]
 
     if tag_name == "svg" {
-      match attrs.get("viewbox") {
-        Some(vb) => {
-          let nums = extract_numbers(vb)
-          if nums.length() >= 4 {
-            doc_w = nums[2]
-            doc_h = nums[3]
-          }
-        }
-        None => {
-          match attrs.get("width") {
-            Some(w) => {
-              let nums = extract_numbers(w)
-              if !nums.is_empty() {
-                doc_w = nums[0]
-              }
-            }
-            None => ()
-          }
-          match attrs.get("height") {
-            Some(h) => {
-              let nums = extract_numbers(h)
-              if !nums.is_empty() {
-                doc_h = nums[0]
-              }
-            }
-            None => ()
-          }
-        }
-      }
+      let (pw, ph, vbw, vbh, sx, sy, root_mat, note) = build_svg_root_transform(
+        attrs, safe_dpi, user_unit_mm,
+      )
+      doc_w = pw
+      doc_h = ph
+      vb_w = vbw
+      vb_h = vbh
+      root_sx = sx
+      root_sy = sy
+      unit_note = note
+      mat_stack[0] = root_mat
       continue
     }
 
@@ -954,30 +1197,39 @@ pub fn parse_svg(
       None => cur_layer
     }
 
+    let max_root_s = max_d(abs_d(root_sx), abs_d(root_sy))
+    let local_tol = if max_root_s > 1.0e-9 {
+      max_d(1.0e-4, min_d(10.0, bezier_tol / max_root_s))
+    } else {
+      bezier_tol
+    }
+    let avg_root_s = (abs_d(root_sx) + abs_d(root_sy)) * 0.5
+    let vb_avg = (vb_w + vb_h) * 0.5
+
     match tag_name {
       "path" =>
         match attrs.get("d") {
           Some(d) =>
-            for pl in parse_svg_path_d(d, elem_layer, bezier_tol~) {
+            for pl in parse_svg_path_d(d, elem_layer, bezier_tol=local_tol) {
               polylines.push(transform_polyline(pl, elem_mat))
             }
           None => ()
         }
       "rect" => {
         let x = match attrs.get("x") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sx, vb_w)
           None => 0.0
         }
         let y = match attrs.get("y") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sy, vb_h)
           None => 0.0
         }
         let w = match attrs.get("width") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sx, vb_w)
           None => 0.0
         }
         let h = match attrs.get("height") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sy, vb_h)
           None => 0.0
         }
         if w > 0.0 && h > 0.0 {
@@ -997,15 +1249,15 @@ pub fn parse_svg(
       }
       "circle" => {
         let cx = match attrs.get("cx") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sx, vb_w)
           None => 0.0
         }
         let cy = match attrs.get("cy") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sy, vb_h)
           None => 0.0
         }
         let r = match attrs.get("r") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, avg_root_s, vb_avg)
           None => 0.0
         }
         if r > 0.0 {
@@ -1025,19 +1277,19 @@ pub fn parse_svg(
       }
       "ellipse" => {
         let cx = match attrs.get("cx") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sx, vb_w)
           None => 0.0
         }
         let cy = match attrs.get("cy") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sy, vb_h)
           None => 0.0
         }
         let rx = match attrs.get("rx") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sx, vb_w)
           None => 0.0
         }
         let ry = match attrs.get("ry") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sy, vb_h)
           None => 0.0
         }
         if rx > 0.0 && ry > 0.0 {
@@ -1057,19 +1309,19 @@ pub fn parse_svg(
       }
       "line" => {
         let x1 = match attrs.get("x1") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sx, vb_w)
           None => 0.0
         }
         let y1 = match attrs.get("y1") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sy, vb_h)
           None => 0.0
         }
         let x2 = match attrs.get("x2") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sx, vb_w)
           None => 0.0
         }
         let y2 = match attrs.get("y2") {
-          Some(v) => parse_num_safe(v)
+          Some(v) => parse_elem_coord(v, safe_dpi, root_sy, vb_h)
           None => 0.0
         }
         polylines.push(
@@ -1118,22 +1370,29 @@ pub fn parse_svg(
       _ => ()
     }
   }
-  { width: doc_w, height: doc_h, polylines, }
+  {
+    width: doc_w,
+    height: doc_h,
+    scale_x: root_sx,
+    scale_y: root_sy,
+    unit_note,
+    polylines,
+  }
 }
 
 ///|
-fn fmt_num(v : Double) -> String {
+pub fn fmt_num(v : Double) -> String {
   let scaled = @math.round(v * 1000.0)
   let clean = if abs_d(scaled) < 0.5 { 0.0 } else { scaled / 1000.0 }
   clean.to_string()
 }
 
 ///|
-/// Render polylines to a clean cut-ready SVG document.
+/// Render polylines to a clean cut-ready SVG document with explicit physical mm dimensions.
 pub fn export_svg(doc : Document) -> String {
   let sb = StringBuilder()
   sb.write_string(
-    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"\{fmt_num(doc.width)}\" height=\"\{fmt_num(doc.height)}\" viewBox=\"0 0 \{fmt_num(doc.width)} \{fmt_num(doc.height)}\">\n",
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"\{fmt_num(doc.width)}mm\" height=\"\{fmt_num(doc.height)}mm\" viewBox=\"0 0 \{fmt_num(doc.width)} \{fmt_num(doc.height)}\">\n",
   )
   for pl in doc.polylines {
     if pl.points.length() < 2 {
@@ -1165,11 +1424,11 @@ pub fn export_svg(doc : Document) -> String {
 
 ///|
 /// Render a visual debug SVG showing cut order, inner holes (teal), outer contours (blue),
-/// and rapid G0 laser-off travel moves (red dashed lines).
+/// and rapid G0 laser-off travel moves (red dashed lines), with explicit mm dimensions.
 pub fn export_visual_svg(doc : Document) -> String {
   let sb = StringBuilder()
   sb.write_string(
-    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"\{fmt_num(doc.width)}\" height=\"\{fmt_num(doc.height)}\" viewBox=\"0 0 \{fmt_num(doc.width)} \{fmt_num(doc.height)}\">\n",
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"\{fmt_num(doc.width)}mm\" height=\"\{fmt_num(doc.height)}mm\" viewBox=\"0 0 \{fmt_num(doc.width)} \{fmt_num(doc.height)}\">\n",
   )
   sb.write_string(
     "  <rect x=\"0\" y=\"0\" width=\"\{fmt_num(doc.width)}\" height=\"\{fmt_num(doc.height)}\" fill=\"#fafafa\" />\n",

@@ -122,5 +122,5 @@ pub fn remove_hidden_lines(doc : Document, eps~ : Double = 1.0e-3) -> Document {
       out.push(chained)
     }
   }
-  { width: doc.width, height: doc.height, polylines: out, }
+  { ..doc, polylines: out, }
 }

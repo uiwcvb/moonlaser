@@ -234,5 +234,5 @@ pub fn deduplicate_shared_edges(
     output_length: output_len,
     saved_length: max_d(0.0, input_len - output_len),
   }
-  ({ width: doc.width, height: doc.height, polylines: chained, }, stats)
+  ({ ..doc, polylines: chained, }, stats)
 }

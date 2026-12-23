@@ -1,7 +1,10 @@
 ///|
-/// Full optimization metrics comparing raw input vs optimized toolpath.
+/// Full optimization metrics comparing raw input vs optimized toolpath in physical millimeters.
 #derive(Eq, @debug.Debug)
 pub(all) struct OptimizeReport {
+  canvas_width_mm : Double
+  canvas_height_mm : Double
+  unit_note : String
   raw_paths : Int32
   optimized_paths : Int32
   raw_travel : Double
@@ -457,16 +460,12 @@ pub fn optimize_document(
       simplified.push({ ..pl, points: pts, })
     }
   }
-  cur = { width: cur.width, height: cur.height, polylines: simplified, }
+  cur = { ..cur, polylines: simplified, }
 
   if abs_d(cfg.kerf_width) > 1.0e-9 {
     cur = apply_kerf_to_doc(cur, cfg.kerf_width)
   } else {
-    cur = {
-      width: cur.width,
-      height: cur.height,
-      polylines: classify_roles(cur.polylines),
-    }
+    cur = { ..cur, polylines: classify_roles(cur.polylines), }
   }
 
   if cfg.tab_width > 0.0 {
@@ -478,15 +477,14 @@ pub fn optimize_document(
     start_point=cfg.start_point,
     inside_first=cfg.inside_first,
   )
-  let final_doc : Document = {
-    width: cur.width,
-    height: cur.height,
-    polylines: sorted,
-  }
+  let final_doc : Document = { ..cur, polylines: sorted, }
   let opt_travel = total_travel_distance(final_doc.polylines, cfg.start_point)
   let saved = max_d(0.0, raw_travel - opt_travel)
   let pct = if raw_travel > 1.0e-9 { saved / raw_travel * 100.0 } else { 0.0 }
   let report : OptimizeReport = {
+    canvas_width_mm: final_doc.width,
+    canvas_height_mm: final_doc.height,
+    unit_note: final_doc.unit_note,
     raw_paths,
     optimized_paths: final_doc.polylines.length(),
     raw_travel,
