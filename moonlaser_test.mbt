@@ -36,7 +36,7 @@ test "douglas-peucker simplification preserves endpoints and corners" {
 ///|
 test "svg parser handles primitives, paths, transforms, and export round-trip" {
   let svg =
-    #|<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80">
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="120mm" height="80mm" viewBox="0 0 120 80">
     #|  <g id="parts" transform="translate(10, 5)">
     #|    <rect x="0" y="0" width="20" height="10" />
     #|    <path d="M 30 0 h 10 v 10 h -10 z" />
@@ -120,7 +120,7 @@ test "svg cubic and quadratic bezier flattening" {
 ///|
 test "shared-edge deduplication removes overlapping edges of adjacent rectangles" {
   let svg =
-    #|<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50">
     #|  <rect x="0" y="0" width="20" height="20" />
     #|  <rect x="20" y="0" width="20" height="20" />
     #|</svg>
@@ -144,7 +144,7 @@ test "shared-edge deduplication removes overlapping edges of adjacent rectangles
 ///|
 test "kerf offset expands outer contour and contracts inner hole accurately" {
   let svg =
-    #|<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
     #|  <rect x="10" y="10" width="40" height="40" />
     #|  <rect x="20" y="20" width="10" height="10" />
     #|</svg>
@@ -185,7 +185,7 @@ test "insert_tabs carves exact holding bridges along outer perimeter" {
 ///|
 test "hidden-line occlusion removes segments covered by upper polygon" {
   let svg =
-    #|<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
     #|  <line x1="0" y1="50" x2="100" y2="50" />
     #|  <rect x="30" y="20" width="40" height="60" />
     #|</svg>
@@ -205,7 +205,7 @@ test "hidden-line occlusion removes segments covered by upper polygon" {
 test "inside-first topological TSP sort cuts holes before outer ring and reduces travel" {
   // Intentionally bad input order: huge outer box first, then faraway scattered holes
   let svg =
-    #|<svg xmlns="http://www.w3.org/2000/svg" width="200" height="160">
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="160mm" viewBox="0 0 200 160">
     #|  <rect x="10" y="10" width="180" height="140" />
     #|  <circle cx="170" cy="130" r="5" />
     #|  <circle cx="30" cy="30" r="5" />
@@ -228,7 +228,7 @@ test "inside-first topological TSP sort cuts holes before outer ring and reduces
 ///|
 test "grbl gcode generation passes structural safety validation" {
   let svg =
-    #|<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
     #|  <rect x="10" y="10" width="80" height="80" />
     #|  <circle cx="50" cy="50" r="10" />
     #|</svg>
@@ -285,9 +285,162 @@ test "report_to_json emits machine-readable metrics" {
 }
 
 ///|
-test "builtin benchmarks verify measurable improvements across all 4 fixtures" {
+test "scaled viewBox converts user units to physical mm and preserves kerf in G21 G-code" {
+  // 100mm x 80mm physical with viewBox 0 0 200 160 => 0.5 mm/unit
+  // Outer rect 100x80 user units = 50.0 x 40.0 mm physical; inner circle r=20 = 10.0 mm radius (20.0 mm dia)
+  let svg =
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="80mm" viewBox="0 0 200 160">
+    #|  <rect x="20" y="20" width="100" height="80" />
+    #|  <circle cx="70" cy="60" r="20" />
+    #|</svg>
+  let raw_doc = @moonlaser.parse_svg(svg, circle_segments=64)
+  assert_true(approx(raw_doc.width, 100.0, 1.0e-6))
+  assert_true(approx(raw_doc.height, 80.0, 1.0e-6))
+  assert_true(approx(raw_doc.scale_x, 0.5, 1.0e-6))
+  assert_true(approx(raw_doc.scale_y, 0.5, 1.0e-6))
+  match @moonlaser.bbox_of_points(raw_doc.polylines[0].points) {
+    Some(b) => {
+      assert_true(approx(b.max_x - b.min_x, 50.0, 1.0e-4))
+      assert_true(approx(b.max_y - b.min_y, 40.0, 1.0e-4))
+    }
+    None => fail("missing outer bbox")
+  }
+  // Apply 0.2mm kerf: outer expands +0.1mm/side -> 50.2 x 40.2mm; inner hole shrinks -0.1mm/side -> 19.8mm dia
+  let cfg = { ..@moonlaser.default_optimize_config(), kerf_width: 0.2, }
+  let (opt_doc, _) = @moonlaser.optimize_document(raw_doc, cfg)
+  assert_eq(opt_doc.polylines.length(), 2)
+  assert_eq(opt_doc.polylines[0].role, @moonlaser.InnerHole)
+  assert_eq(opt_doc.polylines[1].role, @moonlaser.OuterContour)
+  match @moonlaser.bbox_of_points(opt_doc.polylines[0].points) {
+    Some(hb) => {
+      assert_true(approx(hb.max_x - hb.min_x, 19.8, 0.02))
+      assert_true(approx(hb.max_y - hb.min_y, 19.8, 0.02))
+    }
+    None => fail("missing hole bbox")
+  }
+  let gcode = @moonlaser.to_grbl_gcode(
+    opt_doc,
+    @moonlaser.default_gcode_config(),
+  )
+  match @moonlaser.validate_grbl_gcode(gcode) {
+    Ok(st) => {
+      assert_true(approx(st.cut_width, 50.2, 0.01))
+      assert_true(approx(st.cut_height, 40.2, 0.01))
+    }
+    Err(e) => fail(e)
+  }
+}
+
+///|
+test "physical SVG units (cm, in, pt, pc, px @ 96/72 DPI) and element mm attributes" {
+  // 4in x 3in = 101.6mm x 76.2mm; 3in x 2in rect = 76.2mm x 50.8mm
+  let inch_svg =
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="4in" height="3in" viewBox="0 0 400 300">
+    #|  <rect x="50" y="50" width="300" height="200" />
+    #|</svg>
+  let inch_doc = @moonlaser.parse_svg(inch_svg)
+  assert_true(approx(inch_doc.width, 101.6, 1.0e-4))
+  assert_true(approx(inch_doc.height, 76.2, 1.0e-4))
+  match @moonlaser.bbox_of_points(inch_doc.polylines[0].points) {
+    Some(b) => {
+      assert_true(approx(b.max_x - b.min_x, 76.2, 1.0e-4))
+      assert_true(approx(b.max_y - b.min_y, 50.8, 1.0e-4))
+    }
+    None => fail("missing inch bbox")
+  }
+  // Round-trip export_svg -> parse_svg -> G-code must NOT double-scale!
+  let exported = @moonlaser.export_svg(inch_doc)
+  let reparsed = @moonlaser.parse_svg(exported)
+  assert_true(approx(reparsed.width, 101.6, 0.01))
+  assert_true(approx(reparsed.scale_x, 1.0, 1.0e-4))
+  let gcode = @moonlaser.to_grbl_gcode(
+    reparsed,
+    @moonlaser.default_gcode_config(),
+  )
+  match @moonlaser.validate_grbl_gcode(gcode) {
+    Ok(st) => {
+      assert_true(approx(st.cut_width, 76.2, 0.01))
+      assert_true(approx(st.cut_height, 50.8, 0.01))
+    }
+    Err(e) => fail(e)
+  }
+
+  // 10cm x 72pt = 100mm x 25.4mm
+  let cm_pt = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10cm\" height=\"72pt\" viewBox=\"0 0 100 25.4\"><rect x=\"0\" y=\"0\" width=\"50\" height=\"12.7\"/></svg>"
+  let cm_doc = @moonlaser.parse_svg(cm_pt)
+  assert_true(approx(cm_doc.width, 100.0, 1.0e-4))
+  assert_true(approx(cm_doc.height, 25.4, 1.0e-4))
+
+  // CSS px @ 96 DPI (96px = 25.4mm) vs 72 DPI (72px = 25.4mm) and element explicit mm
+  let px_svg =
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="96px" height="96px">
+    #|  <rect x="0" y="0" width="96" height="48" />
+    #|  <rect x="1mm" y="1mm" width="10mm" height="5mm" />
+    #|</svg>
+  let px_doc = @moonlaser.parse_svg(px_svg, dpi=96.0)
+  assert_true(approx(px_doc.width, 25.4, 1.0e-4))
+  match @moonlaser.bbox_of_points(px_doc.polylines[0].points) {
+    Some(b) => {
+      assert_true(approx(b.max_x - b.min_x, 25.4, 1.0e-4))
+      assert_true(approx(b.max_y - b.min_y, 12.7, 1.0e-4))
+    }
+    None => fail("missing px bbox")
+  }
+  match @moonlaser.bbox_of_points(px_doc.polylines[1].points) {
+    Some(b) => {
+      assert_true(approx(b.min_x, 1.0, 1.0e-4))
+      assert_true(approx(b.max_x - b.min_x, 10.0, 1.0e-4))
+      assert_true(approx(b.max_y - b.min_y, 5.0, 1.0e-4))
+    }
+    None => fail("missing elem mm bbox")
+  }
+  let dpi72 = @moonlaser.parse_svg(
+    "<svg width=\"72\" height=\"72\"><rect x=\"0\" y=\"0\" width=\"72\" height=\"72\"/></svg>",
+    dpi=72.0,
+  )
+  assert_true(approx(dpi72.width, 25.4, 1.0e-4))
+}
+
+///|
+test "non-zero viewBox origin and preserveAspectRatio map cleanly to mm" {
+  let vb_svg =
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="80mm" viewBox="-50 -40 100 80">
+    #|  <rect x="-25" y="-20" width="50" height="40" />
+    #|</svg>
+  let doc = @moonlaser.parse_svg(vb_svg)
+  match @moonlaser.bbox_of_points(doc.polylines[0].points) {
+    Some(b) => {
+      assert_true(approx(b.min_x, 25.0, 1.0e-4))
+      assert_true(approx(b.min_y, 20.0, 1.0e-4))
+      assert_true(approx(b.max_x, 75.0, 1.0e-4))
+      assert_true(approx(b.max_y, 60.0, 1.0e-4))
+    }
+    None => fail("missing centered bbox")
+  }
+
+  // preserveAspectRatio="xMidYMid meet" vs "none" on 200x100mm viewport with 100x100 viewBox
+  let par_meet = @moonlaser.parse_svg(
+    "<svg width=\"200mm\" height=\"100mm\" viewBox=\"0 0 100 100\" preserveAspectRatio=\"xMidYMid meet\"><rect x=\"0\" y=\"0\" width=\"100\" height=\"100\"/></svg>",
+  )
+  assert_true(approx(par_meet.scale_x, 1.0, 1.0e-4))
+  match @moonlaser.bbox_of_points(par_meet.polylines[0].points) {
+    Some(b) => {
+      assert_true(approx(b.min_x, 50.0, 1.0e-4))
+      assert_true(approx(b.max_x, 150.0, 1.0e-4))
+    }
+    None => fail("missing meet bbox")
+  }
+  let par_none = @moonlaser.parse_svg(
+    "<svg width=\"200mm\" height=\"100mm\" viewBox=\"0 0 100 100\" preserveAspectRatio=\"none\"><rect x=\"0\" y=\"0\" width=\"100\" height=\"100\"/></svg>",
+  )
+  assert_true(approx(par_none.scale_x, 2.0, 1.0e-4))
+  assert_true(approx(par_none.scale_y, 1.0, 1.0e-4))
+}
+
+///|
+test "builtin benchmarks verify measurable improvements across all 5 fixtures" {
   let results = @moonlaser.run_builtin_benchmarks()
-  assert_eq(results.length(), 4)
+  assert_eq(results.length(), 5)
   // Fixture 1: finger_joint_box has shared edges removed
   assert_true(results[0].1.dedup_removed_segments > 0)
   assert_true(results[0].1.dedup_saved_length > 100.0)
@@ -300,4 +453,9 @@ test "builtin benchmarks verify measurable improvements across all 4 fixtures" {
   // Fixture 4: arc_bracket exercises elliptical arcs + kerf + inside-first travel reduction
   assert_true(results[3].1.inside_first_ok)
   assert_true(results[3].1.optimized_travel < results[3].1.raw_travel)
+  // Fixture 5: scaled_viewbox_part maps 200x160 viewBox to 100x80mm physical + kerf
+  assert_true(approx(results[4].1.canvas_width_mm, 100.0, 1.0e-4))
+  assert_true(approx(results[4].1.canvas_height_mm, 80.0, 1.0e-4))
+  assert_true(results[4].1.inside_first_ok)
+  assert_true(results[4].1.optimized_travel < results[4].1.raw_travel)
 }

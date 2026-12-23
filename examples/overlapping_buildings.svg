@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="220" height="160" viewBox="0 0 220 160">
+<svg xmlns="http://www.w3.org/2000/svg" width="220mm" height="160mm" viewBox="0 0 220 160">
   <!-- Multi-layer overlapping architectural shapes for hidden-line removal (occlusion) -->
   <g id="background-grid" fill="none" stroke="#333333" stroke-width="0.3">
     <rect x="20" y="30" width="180" height="110" />
