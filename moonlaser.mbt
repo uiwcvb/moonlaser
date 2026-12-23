@@ -8,6 +8,9 @@ pub fn version() -> String {
 pub fn format_report(name : String, r : OptimizeReport) -> String {
   let sb = StringBuilder()
   sb.write_string("=== \{name} ===\n")
+  sb.write_string(
+    "Physical size:  \{fmt_num(r.canvas_width_mm)} x \{fmt_num(r.canvas_height_mm)} mm (\{r.unit_note})\n",
+  )
   sb.write_string("Paths:          \{r.raw_paths} -> \{r.optimized_paths}\n")
   sb.write_string("Cut length:     \{fmt_num(r.cut_length)} mm\n")
   sb.write_string(
@@ -26,6 +29,9 @@ pub fn report_to_json(name : String, r : OptimizeReport) -> String {
   let sb = StringBuilder()
   sb.write_string("{")
   sb.write_string("\"name\":\"\{name}\",")
+  sb.write_string("\"canvas_width_mm\":\{fmt_num(r.canvas_width_mm)},")
+  sb.write_string("\"canvas_height_mm\":\{fmt_num(r.canvas_height_mm)},")
+  sb.write_string("\"unit_note\":\"\{r.unit_note}\",")
   sb.write_string("\"raw_paths\":\{r.raw_paths},")
   sb.write_string("\"optimized_paths\":\{r.optimized_paths},")
   sb.write_string("\"raw_travel\":\{fmt_num(r.raw_travel)},")
@@ -45,7 +51,7 @@ pub fn report_to_json(name : String, r : OptimizeReport) -> String {
 ///|
 /// Compact single-line status bar inspired by ego-browser CLI conventions.
 pub fn format_status_line(cmd : String, r : OptimizeReport) -> String {
-  "[moonlaser v0.1.0 \{cmd}: paths=\{r.raw_paths}->\{r.optimized_paths}, travel=\{fmt_num(r.raw_travel)}->\{fmt_num(r.optimized_travel)}mm (-\{fmt_num(r.travel_reduction_pct)}%), dedup_saved=\{fmt_num(r.dedup_saved_length)}mm, inside_first=\{r.inside_first_ok}]"
+  "[moonlaser v0.1.0 \{cmd}: size=\{fmt_num(r.canvas_width_mm)}x\{fmt_num(r.canvas_height_mm)}mm, paths=\{r.raw_paths}->\{r.optimized_paths}, travel=\{fmt_num(r.raw_travel)}->\{fmt_num(r.optimized_travel)}mm (-\{fmt_num(r.travel_reduction_pct)}%), dedup_saved=\{fmt_num(r.dedup_saved_length)}mm, inside_first=\{r.inside_first_ok}]"
 }
 
 ///|
@@ -60,7 +66,7 @@ pub fn agent_skill_guide() -> String {
   )
   sb.write_string("## Commands\n")
   sb.write_string(
-    "- `moonlaser optimize <in.svg> [--out <out.svg>] [--visual <vis.svg>] [--gcode <out.gcode>] [--kerf 0.2] [--tabs 0.8] [--tab-spacing 40] [--occlude]`\n",
+    "- `moonlaser optimize <in.svg> [--out <out.svg>] [--visual <vis.svg>] [--gcode <out.gcode>] [--kerf 0.2] [--tabs 0.8] [--tab-spacing 40] [--occlude] [--dpi 96] [--unit-mm <mm>]`\n",
   )
   sb.write_string(
     "- `moonlaser dedup <in.svg> [--out <out.svg>] [--eps 0.01]`  Remove shared overlapping cut lines.\n",
@@ -88,7 +94,7 @@ pub fn agent_skill_guide() -> String {
 /// Built-in benchmark suite exercising dedup, inside-first kerf, and hidden-line occlusion.
 pub fn run_builtin_benchmarks() -> Array[(String, OptimizeReport)] {
   let box_svg =
-    #|<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180" viewBox="0 0 240 180">
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="240mm" height="180mm" viewBox="0 0 240 180">
     #|  <path d="M 10 10 L 30 10 L 30 13 L 50 13 L 50 10 L 90 10 L 90 35 L 87 35 L 87 55 L 90 55 L 90 80 L 10 80 Z" />
     #|  <path d="M 90 10 L 170 10 L 170 80 L 90 80 L 90 55 L 93 55 L 93 35 L 90 35 Z" />
     #|  <rect x="10" y="80" width="80" height="60" />
@@ -99,7 +105,7 @@ pub fn run_builtin_benchmarks() -> Array[(String, OptimizeReport)] {
     #|  <circle cx="105" cy="125" r="4" />
     #|</svg>
   let gasket_svg =
-    #|<svg xmlns="http://www.w3.org/2000/svg" width="200" height="160" viewBox="0 0 200 160">
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="160mm" viewBox="0 0 200 160">
     #|  <path d="M 20 30 L 30 20 L 170 20 L 180 30 L 180 130 L 170 140 L 30 140 L 20 130 Z" />
     #|  <circle cx="100" cy="80" r="28" />
     #|  <rect x="94" y="46" width="12" height="10" />
@@ -111,7 +117,7 @@ pub fn run_builtin_benchmarks() -> Array[(String, OptimizeReport)] {
     #|  <circle cx="100" cy="35" r="5" />
     #|</svg>
   let buildings_svg =
-    #|<svg xmlns="http://www.w3.org/2000/svg" width="220" height="160" viewBox="0 0 220 160">
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="220mm" height="160mm" viewBox="0 0 220 160">
     #|  <rect x="20" y="30" width="180" height="110" />
     #|  <line x1="20" y1="60" x2="200" y2="60" />
     #|  <line x1="20" y1="90" x2="200" y2="90" />
@@ -125,7 +131,7 @@ pub fn run_builtin_benchmarks() -> Array[(String, OptimizeReport)] {
     #|</svg>
 
   let bracket_svg =
-    #|<svg xmlns="http://www.w3.org/2000/svg" width="220" height="160" viewBox="0 0 220 160">
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="220mm" height="160mm" viewBox="0 0 220 160">
     #|  <path d="M 35 20 L 185 20 A 15 15 0 0 1 200 35 L 200 125 A 15 15 0 0 1 185 140 L 35 140 A 15 15 0 0 1 20 125 L 20 35 A 15 15 0 0 1 35 20 Z" />
     #|  <circle cx="182" cy="122" r="4.5" />
     #|  <circle cx="38" cy="38" r="4.5" />
@@ -134,6 +140,16 @@ pub fn run_builtin_benchmarks() -> Array[(String, OptimizeReport)] {
     #|  <circle cx="182" cy="38" r="4.5" />
     #|  <circle cx="38" cy="122" r="4.5" />
     #|  <path d="M 50 65 L 62 65 A 6 6 0 0 1 68 71 L 68 89 A 6 6 0 0 1 62 95 L 50 95 A 6 6 0 0 1 44 89 L 44 71 A 6 6 0 0 1 50 65 Z" />
+    #|</svg>
+
+  let scaled_svg =
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="80mm" viewBox="0 0 200 160">
+    #|  <rect x="20" y="20" width="160" height="120" />
+    #|  <circle cx="100" cy="80" r="30" />
+    #|  <circle cx="40" cy="40" r="8" />
+    #|  <circle cx="160" cy="40" r="8" />
+    #|  <circle cx="40" cy="120" r="8" />
+    #|  <circle cx="160" cy="120" r="8" />
     #|</svg>
 
   let cfg_box = { ..default_optimize_config(), kerf_width: 0.2, }
@@ -148,10 +164,14 @@ pub fn run_builtin_benchmarks() -> Array[(String, OptimizeReport)] {
   let cfg_bracket = { ..default_optimize_config(), kerf_width: 0.2, }
   let (_, r_bracket) = optimize_document(parse_svg(bracket_svg), cfg_bracket)
 
+  let cfg_scaled = { ..default_optimize_config(), kerf_width: 0.2, }
+  let (_, r_scaled) = optimize_document(parse_svg(scaled_svg), cfg_scaled)
+
   [
     ("finger_joint_box (dedup + kerf 0.2mm + sort)", r_box),
     ("mechanical_gasket (inside-first + kerf 0.2mm + sort)", r_gasket),
     ("overlapping_buildings (hidden-line occlusion + sort)", r_occ),
     ("arc_bracket (SVG A-arcs + kerf 0.2mm + inside-first)", r_bracket),
+    ("scaled_viewbox_part (100x80mm / viewBox 200x160 + kerf 0.2mm)", r_scaled),
   ]
 }

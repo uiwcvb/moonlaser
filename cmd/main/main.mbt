@@ -71,6 +71,11 @@ fn print_usage() -> Unit {
   )
   println("  --power <0-1000>        Laser PWM S-value (default 800)")
   println("  --passes <n>            Number of cut passes (default 1)")
+  println(
+    "  --dpi <96|72>           DPI for px/unitless SVG lengths (default 96)",
+  )
+  println("  --unit-mm <mm/unit>     Override mm per unitless SVG user unit")
+  println("  --json                  Print machine-readable JSON report")
 }
 
 ///|
@@ -107,6 +112,8 @@ fn main {
   let mut visual_path : String? = None
   let mut gcode_path : String? = None
   let mut json_mode = false
+  let mut dpi = 96.0
+  let mut user_unit_mm : Double? = None
   let mut opt_cfg = @lib.default_optimize_config()
   let mut g_cfg = @lib.default_gcode_config()
 
@@ -155,6 +162,12 @@ fn main {
     } else if a == "--passes" && i + 1 < args.length() {
       g_cfg = { ..g_cfg, passes: parse_int_arg(args[i + 1], 1), }
       i += 2
+    } else if a == "--dpi" && i + 1 < args.length() {
+      dpi = parse_double_arg(args[i + 1], 96.0)
+      i += 2
+    } else if a == "--unit-mm" && i + 1 < args.length() {
+      user_unit_mm = Some(parse_double_arg(args[i + 1], 1.0))
+      i += 2
     } else if a == "--occlude" {
       opt_cfg = { ..opt_cfg, occlude: true, }
       i += 1
@@ -190,7 +203,7 @@ fn main {
   }
 
   let svg_text = read_input_or_die(in_file)
-  let raw_doc = @lib.parse_svg(svg_text)
+  let raw_doc = @lib.parse_svg(svg_text, dpi~, user_unit_mm?)
 
   match cmd {
     "optimize" | "dedup" | "kerf" | "occlude" => {
@@ -215,7 +228,7 @@ fn main {
             Ok(st) => {
               write_output_or_die(p, gcode)
               println(
-                "G-code verified: G0=\{st.g0_moves}, G1=\{st.g1_moves}, M3/M5=\{st.m3_count}/\{st.m5_count}",
+                "G-code verified: G0=\{st.g0_moves}, G1=\{st.g1_moves}, M3/M5=\{st.m3_count}/\{st.m5_count}, cut_box=\{@lib.fmt_num(st.cut_width)}x\{@lib.fmt_num(st.cut_height)}mm",
               )
             }
             Err(msg) => {
@@ -242,7 +255,7 @@ fn main {
               }
           }
           println(
-            "G-code verified: G0=\{st.g0_moves}, G1=\{st.g1_moves}, M3/M5=\{st.m3_count}/\{st.m5_count}",
+            "G-code verified: G0=\{st.g0_moves}, G1=\{st.g1_moves}, M3/M5=\{st.m3_count}/\{st.m5_count}, cut_box=\{@lib.fmt_num(st.cut_width)}x\{@lib.fmt_num(st.cut_height)}mm",
           )
           println(@lib.format_status_line("gcode", report))
         }
