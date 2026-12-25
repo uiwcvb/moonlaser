@@ -21,8 +21,11 @@
 | --- | --- |
 | [geom.mbt](geom.mbt) | 2D geometry kernel: signed area, winding normalization, winding-number point-in-ring, segment intersection, Douglas-Peucker simplification |
 | [svg.mbt](svg.mbt) | Physical-mm SVG parser (`mm`/`cm`/`in`/`pt`/`pc`/`px`, `viewBox`, `preserveAspectRatio`, `--dpi`, `--unit-mm`, `<path>` `M/m/L/l/H/h/V/v/Z/z/C/c/Q/q/S/s/T/t/A/a`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, nested `<g transform>`) + `mm`-unit SVG & visual overlay SVG exporter |
+| [dxf.mbt](dxf.mbt) | AutoCAD R12/R2000 ASCII DXF parser (`$INSUNITS` `in`/`mm`/`cm`/`m`, `LINE`, `LWPOLYLINE`/`POLYLINE` with bulge `42` arcs, `CIRCLE`, `ARC`) & Y-up `mm` exporter |
+| [hpgl.mbt](hpgl.mbt) | Standard `40 units/mm` HPGL (`.plt`) pen-plotter exporter (`IN;`, `SP<n>;`, `PUx,y;`, `PDx,y;`) + bounding-box & travel validator |
+| [cam.mbt](cam.mbt) | Industrial CAM kernel: waste-side pierce `apply_lead_in`, multi-layer `Score`→`Cut` & Z-stepdown `to_multilayer_gcode`, and trapezoidal-acceleration `estimate_job_time` |
 | [dedup.mbt](dedup.mbt) | Collinear shared-edge deduplication via canonical line normalization + 1D interval merging + segment re-chaining |
-| [offset.mbt](offset.mbt) | Automatic nesting role classification (`OuterContour` vs `InnerHole`), physical-mm kerf compensation (`+kerf/2` outer, `-kerf/2` hole) with miter-limit bevel fallback, and holding tab/bridge insertion |
+| [offset.mbt](offset.mbt) | Nesting role classification, physical-mm kerf compensation with `trim_ring_self_intersections` for concave pockets, and micro-bridge tab insertion |
 | [occlude.mbt](occlude.mbt) | Painter's-order hidden-line removal (segment-vs-polygon boolean subtraction) |
 | [optimize.mbt](optimize.mbt) | Endpoint tolerance `line_merge`, strict **Inside-First** topological ordering + closed-loop entry vertex rotation + reversible Nearest-Neighbor + dependency-safe 2-opt refinement |
 | [gcode.mbt](gcode.mbt) | Standard GRBL `G21` mm G-code emitter (`G90`, `M3 S<power>`, `M5`, `G0`, `G1`) + structural safety & cutting bounding-box (`cut_width x cut_height` mm) validator |
@@ -43,7 +46,7 @@
 End-to-end physical G-code verification (`--kerf 0.2 --gcode`):
 - `examples/scaled_viewbox_part.svg` (outer `160x120 u` = `80.0x60.0 mm`): verified `G21` cut bounding box `cut_box = 80.2 x 60.2 mm`.
 - `examples/imperial_inch_plate.svg` (`4in x 3in` = `101.6 x 76.2 mm`, outer `3in x 2in` = `76.2 x 50.8 mm`): verified `G21` cut bounding box `cut_box = 76.4 x 51 mm` (`-25.994%` travel).
-- **Independent Python `shapely` & G-code Oracle (`python scripts/oracle_verify.py`)**: verifies all 6 `examples/*.svg` fixtures AND 5-unit equivalent inputs (`mm`/`cm`/`in`/`pt`/`px @ 96 DPI`), confirming identical `50.20x30.20 mm` cut boxes, `200.00 mm` cut lengths, balanced `M3`/`M5` laser states, and strict `shapely.Polygon.contains` Inside-First order across all 23 nested pairs.
+- **Independent Python `shapely` & G-code Oracle (`python scripts/oracle_verify.py`)**: verifies all 6 `examples/*.svg` fixtures, 5-unit equivalent inputs (`mm`/`cm`/`in`/`pt`/`px @ 96 DPI`), DXF R12 & HPGL `40u/mm` round-trips, concave narrow-slot `kerf=4.0mm` self-intersection trimming (`shapely.is_simple=True`), waste-side pierce `lead-in` placement, balanced `M3`/`M5` laser states, and strict `shapely.Polygon.contains` Inside-First order across all 23 nested pairs.
 
 ---
 
@@ -55,7 +58,7 @@ moonc v1.0.0-rc2+ca74ebe6d (2026-12-04)
 moonrun 0.1.20261207 (454d7df 2026-12-07)
 ```
 
-All 20/20 unit tests and builds pass under `--deny-warn --target all` (`wasm`, `wasm-gc`, `js`, `native`).
+All 25/25 unit tests and builds pass under `--deny-warn --target all` (`wasm`, `wasm-gc`, `js`, `native`).
 
 ---
 
