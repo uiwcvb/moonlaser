@@ -166,6 +166,53 @@ def main() -> int:
                 f"  - unit={unit:3s} cut_box={parsed['cut_width']:.2f}x{parsed['cut_height']:.2f}mm "
                 f"G1={parsed['g1_dist']:.2f}mm inside_first_pairs={pairs} OK"
             )
+
+        print("=== Oracle Verification: DXF R12 Round-Trip, HPGL 40u/mm, Concave Trim & Lead-In ===")
+        # 1. DXF R12 + HPGL round-trip on imperial_inch_plate
+        dxf_out = os.path.join(tmpdir, "inch_plate.dxf")
+        plt_out = os.path.join(tmpdir, "inch_plate.plt")
+        dxf_gcode = os.path.join(tmpdir, "from_dxf.gcode")
+        run_cli("optimize", "examples/imperial_inch_plate.svg", "--kerf", "0.2", "--dxf", dxf_out, "--hpgl", plt_out)
+        run_cli("optimize", dxf_out, "--gcode", dxf_gcode)
+        dxf_parsed = parse_gcode_strokes(dxf_gcode)
+        assert abs(dxf_parsed["cut_width"] - 76.4) <= 0.05
+        assert abs(dxf_parsed["cut_height"] - 51.0) <= 0.05
+        plt_text = open(plt_out, encoding="utf-8").read()
+        assert plt_text.startswith("IN;") and "SP1;" in plt_text and "PU0,0;SP0;" in plt_text
+        print(f"  - dxf_roundtrip + hpgl     cut_box={dxf_parsed['cut_width']:.2f}x{dxf_parsed['cut_height']:.2f}mm OK")
+
+        # 2. Concave narrow-slot L/U part kerf self-intersection freedom via Shapely is_simple
+        slot_svg = os.path.join(tmpdir, "concave_slot.svg")
+        slot_gcode = os.path.join(tmpdir, "concave_slot.gcode")
+        open(slot_svg, "w", encoding="utf-8").write(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60">'
+            '<polygon points="10,10 50,10 50,50 31,50 31,20 29,20 29,50 10,50"/></svg>'
+        )
+        run_cli("optimize", slot_svg, "--kerf", "4.0", "--gcode", slot_gcode)
+        slot_parsed = parse_gcode_strokes(slot_gcode)
+        assert len(slot_parsed["strokes"]) == 1
+        poly_slot = Polygon(slot_parsed["strokes"][0])
+        assert poly_slot.is_simple and poly_slot.is_valid, "Offset ring self-intersected!"
+        print(f"  - concave_slot kerf=4.0mm  shapely.is_simple={poly_slot.is_simple} area={poly_slot.area:.2f} OK")
+
+        # 3. Waste-side pierce lead-in geometry check via Shapely
+        lead_svg = os.path.join(tmpdir, "lead_part.svg")
+        lead_gcode = os.path.join(tmpdir, "lead_part.gcode")
+        open(lead_svg, "w", encoding="utf-8").write(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">'
+            '<rect x="10" y="10" width="80" height="80"/><rect x="35" y="35" width="30" height="30"/></svg>'
+        )
+        run_cli("optimize", lead_svg, "--lead-in", "2.0", "--gcode", lead_gcode)
+        lead_parsed = parse_gcode_strokes(lead_gcode)
+        assert len(lead_parsed["strokes"]) == 2
+        hole_poly = Polygon([(35, 35), (65, 35), (65, 65), (35, 65)])
+        outer_poly = Polygon([(10, 10), (90, 10), (90, 90), (10, 90)])
+        from shapely.geometry import Point as ShPoint
+        hole_start = ShPoint(lead_parsed["strokes"][0][0])
+        outer_start = ShPoint(lead_parsed["strokes"][1][0])
+        assert hole_poly.contains(hole_start), f"Hole lead-in {hole_start} not inside waste hole!"
+        assert not outer_poly.contains(outer_start), f"Outer lead-in {outer_start} inside finished outer part!"
+        print(f"  - waste_side lead_in=2.0mm hole_pierce_inside=True outer_pierce_outside=True OK")
     return 0
 
 

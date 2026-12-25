@@ -14,6 +14,8 @@ pub fn agent_skill_guide() -> String
 
 pub fn apply_kerf_to_doc(Document, Double) -> Document
 
+pub fn apply_lead_in(Document, Double, angle_deg? : Double) -> Document
+
 pub fn apply_tabs_to_doc(Document, Double, Double) -> Document
 
 pub fn bbox_contains_point(BBox, Point, Double) -> Bool
@@ -34,6 +36,10 @@ pub fn deduplicate_shared_edges(Document, eps? : Double) -> (Document, DedupStat
 
 pub fn default_gcode_config() -> GCodeConfig
 
+pub fn default_hpgl_config() -> HpglConfig
+
+pub fn default_layer_process(ProcessKind) -> LayerProcess
+
 pub fn default_optimize_config() -> OptimizeConfig
 
 pub fn dist(Point, Point) -> Double
@@ -43,6 +49,10 @@ pub fn dist2(Point, Point) -> Double
 pub fn dot(Double, Double, Double, Double) -> Double
 
 pub fn ensure_winding(Array[Point], Bool) -> Array[Point]
+
+pub fn estimate_job_time(Document, feed_rate? : Double, travel_rate? : Double, accel_mm_s2? : Double, passes? : Int32) -> JobTimeEstimate
+
+pub fn export_dxf(Document) -> String
 
 pub fn export_svg(Document) -> String
 
@@ -67,6 +77,8 @@ pub fn max_d(Double, Double) -> Double
 pub fn min_d(Double, Double) -> Double
 
 pub fn optimize_document(Document, OptimizeConfig) -> (Document, OptimizeReport)
+
+pub fn parse_dxf(String, circle_segments? : Int32, default_unit_mm? : Double) -> Document
 
 pub fn parse_svg(String, circle_segments? : Int32, bezier_tol? : Double, dpi? : Double, user_unit_mm? : Double) -> Document
 
@@ -106,11 +118,19 @@ pub fn simplify_points(Array[Point], Double) -> Array[Point]
 
 pub fn to_grbl_gcode(Document, GCodeConfig) -> String
 
+pub fn to_hpgl(Document, HpglConfig) -> String
+
+pub fn to_multilayer_gcode(Document, Map[String, LayerProcess], GCodeConfig) -> String
+
 pub fn total_cut_length(Array[Polyline]) -> Double
 
 pub fn total_travel_distance(Array[Polyline], Point) -> Double
 
+pub fn trim_ring_self_intersections(Array[Point], eps? : Double) -> Array[Point]
+
 pub fn validate_grbl_gcode(String) -> Result[GCodeStats, String]
+
+pub fn validate_hpgl(String, units_per_mm? : Double) -> Result[HpglStats, String]
 
 pub fn verify_inside_first(Array[Polyline]) -> Bool
 
@@ -174,6 +194,42 @@ pub(all) struct GCodeStats {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct HpglConfig {
+  units_per_mm : Double
+  flip_y : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HpglStats {
+  pu_count : Int32
+  pd_count : Int32
+  pen_changes : Int32
+  pen_up_mm : Double
+  pen_down_mm : Double
+  cut_width_mm : Double
+  cut_height_mm : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct JobTimeEstimate {
+  cut_distance_mm : Double
+  travel_distance_mm : Double
+  cut_time_s : Double
+  travel_time_s : Double
+  total_time_s : Double
+  segment_count : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LayerProcess {
+  kind : ProcessKind
+  feed_rate : Double
+  laser_power : Int32
+  passes : Int32
+  stepdown_mm : Double
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct OptimizeConfig {
   dedup : Bool
   dedup_eps : Double
@@ -233,6 +289,12 @@ pub(all) struct Polyline {
   closed : Bool
   layer : String
   role : PathRole
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ProcessKind {
+  Score
+  Cut
 }
 
 #derive(Eq, @debug.Debug)

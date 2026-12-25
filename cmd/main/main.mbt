@@ -74,8 +74,36 @@ fn print_usage() -> Unit {
   println(
     "  --dpi <96|72>           DPI for px/unitless SVG lengths (default 96)",
   )
-  println("  --unit-mm <mm/unit>     Override mm per unitless SVG user unit")
+  println("  --unit-mm <mm/unit>     Override mm per unitless SVG/DXF unit")
+  println("  --dxf <out.dxf>         Write AutoCAD R12 mm DXF output")
+  println(
+    "  --hpgl <out.plt>        Write validated HPGL (40 u/mm) plotter output",
+  )
+  println(
+    "  --lead-in <mm>          Attach waste-side pierce lead-in (default 0.0)",
+  )
+  println(
+    "  --accel <mm/s2>         Kinematic acceleration for job time (default 500)",
+  )
   println("  --json                  Print machine-readable JSON report")
+}
+
+///|
+fn parse_input_doc(
+  path : String,
+  raw_text : String,
+  dpi : Double,
+  user_unit_mm : Double?,
+) -> @lib.Document {
+  let lower = path.to_lower()
+  if lower.has_suffix(".dxf") {
+    match user_unit_mm {
+      Some(u) if u > 0.0 => @lib.parse_dxf(raw_text, default_unit_mm=u)
+      _ => @lib.parse_dxf(raw_text)
+    }
+  } else {
+    @lib.parse_svg(raw_text, dpi~, user_unit_mm?)
+  }
 }
 
 ///|
@@ -111,6 +139,10 @@ fn main {
   let mut out_path : String? = None
   let mut visual_path : String? = None
   let mut gcode_path : String? = None
+  let mut dxf_path : String? = None
+  let mut hpgl_path : String? = None
+  let mut lead_in_mm = 0.0
+  let mut accel_mm_s2 = 500.0
   let mut json_mode = false
   let mut dpi = 96.0
   let mut user_unit_mm : Double? = None
@@ -134,6 +166,18 @@ fn main {
       i += 2
     } else if a == "--gcode" && i + 1 < args.length() {
       gcode_path = Some(args[i + 1])
+      i += 2
+    } else if a == "--dxf" && i + 1 < args.length() {
+      dxf_path = Some(args[i + 1])
+      i += 2
+    } else if a == "--hpgl" && i + 1 < args.length() {
+      hpgl_path = Some(args[i + 1])
+      i += 2
+    } else if a == "--lead-in" && i + 1 < args.length() {
+      lead_in_mm = parse_double_arg(args[i + 1], 0.0)
+      i += 2
+    } else if a == "--accel" && i + 1 < args.length() {
+      accel_mm_s2 = parse_double_arg(args[i + 1], 500.0)
       i += 2
     } else if a == "--kerf" && i + 1 < args.length() {
       opt_cfg = { ..opt_cfg, kerf_width: parse_double_arg(args[i + 1], 0.0), }
@@ -202,19 +246,61 @@ fn main {
     }
   }
 
-  let svg_text = read_input_or_die(in_file)
-  let raw_doc = @lib.parse_svg(svg_text, dpi~, user_unit_mm?)
+  let in_text = read_input_or_die(in_file)
+  let raw_doc = parse_input_doc(in_file, in_text, dpi, user_unit_mm)
 
   match cmd {
     "optimize" | "dedup" | "kerf" | "occlude" => {
-      let (opt_doc, report) = @lib.optimize_document(raw_doc, opt_cfg)
+      let (opt_base, report) = @lib.optimize_document(raw_doc, opt_cfg)
+      let opt_doc = if lead_in_mm > 1.0e-5 {
+        @lib.apply_lead_in(opt_base, lead_in_mm)
+      } else {
+        opt_base
+      }
       if json_mode {
         println(@lib.report_to_json(in_file, report))
       } else {
         println(@lib.format_report(in_file, report))
+        let est = @lib.estimate_job_time(
+          opt_doc,
+          feed_rate=g_cfg.feed_rate,
+          travel_rate=g_cfg.travel_rate,
+          accel_mm_s2~,
+          passes=g_cfg.passes,
+        )
+        println(
+          "Estimated time: \{@lib.fmt_num(est.total_time_s)} s (cut=\{@lib.fmt_num(est.cut_time_s)} s, travel=\{@lib.fmt_num(est.travel_time_s)} s, accel=\{@lib.fmt_num(accel_mm_s2)} mm/s^2)",
+        )
       }
       match out_path {
-        Some(p) => write_output_or_die(p, @lib.export_svg(opt_doc))
+        Some(p) =>
+          if p.to_lower().has_suffix(".dxf") {
+            write_output_or_die(p, @lib.export_dxf(opt_doc))
+          } else {
+            write_output_or_die(p, @lib.export_svg(opt_doc))
+          }
+        None => ()
+      }
+      match dxf_path {
+        Some(p) => write_output_or_die(p, @lib.export_dxf(opt_doc))
+        None => ()
+      }
+      match hpgl_path {
+        Some(p) => {
+          let hpgl = @lib.to_hpgl(opt_doc, @lib.default_hpgl_config())
+          match @lib.validate_hpgl(hpgl) {
+            Ok(st) => {
+              write_output_or_die(p, hpgl)
+              println(
+                "HPGL verified: PU=\{st.pu_count}, PD=\{st.pd_count}, pens=\{st.pen_changes}, cut_box=\{@lib.fmt_num(st.cut_width_mm)}x\{@lib.fmt_num(st.cut_height_mm)}mm",
+              )
+            }
+            Err(msg) => {
+              println("HPGL validation failed: \{msg}")
+              @env.exit(1)
+            }
+          }
+        }
         None => ()
       }
       match visual_path {
