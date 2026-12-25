@@ -459,3 +459,77 @@ test "builtin benchmarks verify measurable improvements across all 5 fixtures" {
   assert_true(results[4].1.inside_first_ok)
   assert_true(results[4].1.optimized_travel < results[4].1.raw_travel)
 }
+
+///|
+test "5-unit physical equivalence (mm, cm, in, pt, px) produces identical G21 cut box & length" {
+  // Identical 50.0mm x 30.0mm outer plate with a centered 10.0mm x 10.0mm square cutout
+  let mm_svg =
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="60mm" viewBox="0 0 80 60">
+    #|  <rect x="10" y="10" width="50" height="30" />
+    #|  <rect x="25" y="20" width="10" height="10" />
+    #|</svg>
+  let cm_svg =
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="8cm" height="6cm" viewBox="0 0 8 6">
+    #|  <rect x="1" y="1" width="5" height="3" />
+    #|  <rect x="2.5" y="2" width="1" height="1" />
+    #|</svg>
+  let in_svg =
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="3.149606299in" height="2.362204724in" viewBox="0 0 80 60">
+    #|  <rect x="10" y="10" width="50" height="30" />
+    #|  <rect x="25" y="20" width="10" height="10" />
+    #|</svg>
+  let pt_svg =
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="226.771653543pt" height="170.078740157pt" viewBox="0 0 80 60">
+    #|  <rect x="10" y="10" width="50" height="30" />
+    #|  <rect x="25" y="20" width="10" height="10" />
+    #|</svg>
+  let px_svg =
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="302.362204724px" height="226.771653543px" viewBox="0 0 80 60">
+    #|  <rect x="10" y="10" width="50" height="30" />
+    #|  <rect x="25" y="20" width="10" height="10" />
+    #|</svg>
+
+  let cfg = { ..@moonlaser.default_optimize_config(), kerf_width: 0.2, }
+  for s in [mm_svg, cm_svg, in_svg, pt_svg, px_svg] {
+    let doc = @moonlaser.parse_svg(s, dpi=96.0)
+    let (opt, rep) = @moonlaser.optimize_document(doc, cfg)
+    assert_true(rep.inside_first_ok)
+    // Nominal cut length: outer (50+30)*2 + kerf expansion + inner (10+10)*2 - kerf contraction
+    assert_true(approx(rep.cut_length, 200.0, 0.05))
+    let gcode = @moonlaser.to_grbl_gcode(opt, @moonlaser.default_gcode_config())
+    match @moonlaser.validate_grbl_gcode(gcode) {
+      Ok(st) => {
+        assert_true(approx(st.cut_width, 50.2, 0.02))
+        assert_true(approx(st.cut_height, 30.2, 0.02))
+      }
+      Err(e) => fail(e)
+    }
+  }
+}
+
+///|
+test "4-level nested contours alternate kerf sign and enforce strict inside-first order" {
+  // Concentric squares: D0=100x100 (Outer), D1=70x70 (Hole), D2=40x40 (Outer island), D3=10x10 (Inner hole)
+  let nested =
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="120mm" height="120mm" viewBox="0 0 120 120">
+    #|  <rect x="10" y="10" width="100" height="100" />
+    #|  <rect x="25" y="25" width="70" height="70" />
+    #|  <rect x="40" y="40" width="40" height="40" />
+    #|  <rect x="55" y="55" width="10" height="10" />
+    #|</svg>
+  let doc = @moonlaser.parse_svg(nested)
+  let cfg = { ..@moonlaser.default_optimize_config(), kerf_width: 0.4, }
+  let (opt, rep) = @moonlaser.optimize_document(doc, cfg)
+  assert_true(rep.inside_first_ok)
+  assert_eq(opt.polylines.length(), 4)
+  // First cut must be smallest innermost hole (depth 3: 10mm - 0.4 = 9.6mm width)
+  match @moonlaser.bbox_of_points(opt.polylines[0].points) {
+    Some(b) => assert_true(approx(b.max_x - b.min_x, 9.6, 0.02))
+    None => fail("missing depth-3 bbox")
+  }
+  // Last cut must be outermost contour (depth 0: 100mm + 0.4 = 100.4mm width)
+  match @moonlaser.bbox_of_points(opt.polylines[3].points) {
+    Some(b) => assert_true(approx(b.max_x - b.min_x, 100.4, 0.02))
+    None => fail("missing depth-0 bbox")
+  }
+}
