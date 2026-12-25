@@ -35,6 +35,92 @@ pub fn classify_roles(polylines : Array[Polyline]) -> Array[Polyline] {
 }
 
 ///|
+/// Remove local self-intersection bow-tie loops in an offset polygon ring by splicing at
+/// non-adjacent edge crossings and keeping the primary outer/dominant loop orientation.
+pub fn trim_ring_self_intersections(
+  ring : Array[Point],
+  eps~ : Double = 1.0e-5,
+) -> Array[Point] {
+  let mut pts = clean_ring(ring, eps)
+  if pts.length() < 4 {
+    return pts
+  }
+  let target_sign = signed_area(pts) >= 0.0
+  let mut iter = 0
+  while iter < 32 {
+    iter += 1
+    let m = pts.length()
+    if m < 4 {
+      break
+    }
+    let mut found = false
+    let mut hit_i = 0
+    let mut hit_j = 0
+    let mut hit_pt = pt(0.0, 0.0)
+    for i = 0; i < m; i = i + 1 {
+      let a0 = pts[i]
+      let a1 = pts[(i + 1) % m]
+      for j = i + 2; j < m; j = j + 1 {
+        if i == 0 && j == m - 1 {
+          continue
+        }
+        let b0 = pts[j]
+        let b1 = pts[(j + 1) % m]
+        match segment_intersection_t(a0, a1, b0, b1, eps) {
+          Some(t) =>
+            if t > 1.0e-5 && t < 1.0 - 1.0e-5 {
+              found = true
+              hit_i = i
+              hit_j = j
+              hit_pt = pt(a0.x + (a1.x - a0.x) * t, a0.y + (a1.y - a0.y) * t)
+              break
+            }
+          None => ()
+        }
+      }
+      if found {
+        break
+      }
+    }
+    if !found {
+      break
+    }
+    // Splitting at intersection produces two candidate rings:
+    // Loop A: [0..hit_i, hit_pt, (hit_j+1)..m-1]
+    // Loop B: [hit_pt, (hit_i+1)..hit_j]
+    let loop_a : Array[Point] = []
+    for k = 0; k <= hit_i; k = k + 1 {
+      loop_a.push(pts[k])
+    }
+    loop_a.push(hit_pt)
+    for k = hit_j + 1; k < m; k = k + 1 {
+      loop_a.push(pts[k])
+    }
+    let loop_b : Array[Point] = [hit_pt]
+    for k = hit_i + 1; k <= hit_j; k = k + 1 {
+      loop_b.push(pts[k])
+    }
+    let ca = clean_ring(loop_a, eps)
+    let cb = clean_ring(loop_b, eps)
+    let area_a = signed_area(ca)
+    let area_b = signed_area(cb)
+    let valid_a = ca.length() >= 3 && (area_a >= 0.0) == target_sign
+    let valid_b = cb.length() >= 3 && (area_b >= 0.0) == target_sign
+    if valid_a && valid_b {
+      pts = if abs_d(area_a) >= abs_d(area_b) { ca } else { cb }
+    } else if valid_a {
+      pts = ca
+    } else if valid_b {
+      pts = cb
+    } else {
+      pts = if abs_d(area_a) >= abs_d(area_b) { ca } else { cb }
+      break
+    }
+  }
+  clean_ring(pts, eps)
+}
+
+///|
 /// Offset a closed polygon ring by `delta`.
 /// Positive `delta` expands the ring area (outward); negative `delta` contracts it (inward).
 pub fn kerf_offset_ring(
@@ -99,7 +185,7 @@ pub fn kerf_offset_ring(
     }
   }
 
-  let out = clean_ring(res, 1.0e-5)
+  let out = trim_ring_self_intersections(res, eps=1.0e-5)
   if orig_pos {
     out
   } else {
