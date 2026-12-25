@@ -43,6 +43,19 @@
 End-to-end physical G-code verification (`--kerf 0.2 --gcode`):
 - `examples/scaled_viewbox_part.svg` (outer `160x120 u` = `80.0x60.0 mm`): verified `G21` cut bounding box `cut_box = 80.2 x 60.2 mm`.
 - `examples/imperial_inch_plate.svg` (`4in x 3in` = `101.6 x 76.2 mm`, outer `3in x 2in` = `76.2 x 50.8 mm`): verified `G21` cut bounding box `cut_box = 76.4 x 51 mm` (`-25.994%` travel).
+- **Independent Python `shapely` & G-code Oracle (`python scripts/oracle_verify.py`)**: verifies all 6 `examples/*.svg` fixtures AND 5-unit equivalent inputs (`mm`/`cm`/`in`/`pt`/`px @ 96 DPI`), confirming identical `50.20x30.20 mm` cut boxes, `200.00 mm` cut lengths, balanced `M3`/`M5` laser states, and strict `shapely.Polygon.contains` Inside-First order across all 23 nested pairs.
+
+---
+
+## Verified Toolchain & Targets
+
+```text
+moon 0.1.20261207 (454d7df 2026-12-07)
+moonc v1.0.0-rc2+ca74ebe6d (2026-12-04)
+moonrun 0.1.20261207 (454d7df 2026-12-07)
+```
+
+All 20/20 unit tests and builds pass under `--deny-warn --target all` (`wasm`, `wasm-gc`, `js`, `native`).
 
 ---
 

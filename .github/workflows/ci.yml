@@ -34,3 +34,7 @@ jobs:
         run: git diff --exit-code
       - name: moon run cmd/main -- benchmark
         run: moon run cmd/main -- benchmark
+      - name: Python Shapely & G21 G-code Oracle
+        run: |
+          python3 -m pip install shapely
+          python3 scripts/oracle_verify.py
