@@ -134,36 +134,38 @@ fn process_single_sheet_cam(
       }
   }
 
-  let cuts_with_lead = if cfg.lead_in_mm > 1.0e-5 {
-    apply_lead_in({ ..base_doc, polylines: tabbed_cuts, }, cfg.lead_in_mm).polylines
-  } else {
-    tabbed_cuts
-  }
-
   let (ordered_cuts, t_stats) = if cfg.thermal_min_dist_mm > 1.0e-5 {
     order_cuts_thermal(
-      cuts_with_lead,
+      tabbed_cuts,
       cfg.thermal_min_dist_mm,
       inside_first=cfg.optimize.inside_first,
       start_point=cfg.optimize.start_point,
     )
   } else {
     let sorted = line_sort(
-      cuts_with_lead,
+      tabbed_cuts,
       start_point=cfg.optimize.start_point,
       inside_first=cfg.optimize.inside_first,
     )
     (sorted, evaluate_thermal_stats(sorted, 0.0))
   }
 
+  // Apply pierce lead-in AFTER inside-first / thermal ordering so closed rings keep their topological deps
+  // and open lead-in strokes are not reversed by line_sort.
+  let cuts_final = if cfg.lead_in_mm > 1.0e-5 {
+    apply_lead_in({ ..base_doc, polylines: ordered_cuts, }, cfg.lead_in_mm).polylines
+  } else {
+    ordered_cuts
+  }
+
   // Execute hatch infill before cutting contours so parts remain anchored to the sheet
   let combined : Array[Polyline] = Array(
-    capacity=hatch_lines.length() + ordered_cuts.length(),
+    capacity=hatch_lines.length() + cuts_final.length(),
   )
   for h in hatch_lines {
     combined.push(h)
   }
-  for c in ordered_cuts {
+  for c in cuts_final {
     combined.push(c)
   }
   ({ ..base_doc, polylines: combined, }, tab_count, hatch_count, t_stats)
