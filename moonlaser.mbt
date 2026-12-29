@@ -313,6 +313,84 @@ pub fn run_cam_pipeline(
 }
 
 ///|
+fn split_pair(s : String, sep : String) -> (String, String)? {
+  match s.find(sep) {
+    Some(pos) => {
+      let left = s[:pos].to_owned()
+      let right = s[pos + sep.length():].to_owned()
+      Some((left, right))
+    }
+    None => None
+  }
+}
+
+///|
+/// Parse `<W>x<H>` sheet dimensions in millimeters (e.g. `"300x200"`).
+pub fn parse_nest_dims(s : String) -> (Double, Double)? {
+  let lower = s.trim().to_owned().to_lower()
+  match split_pair(lower, "x") {
+    Some((w_str, h_str)) => {
+      let w = @string.parse_double(w_str) catch { _ => -1.0 }
+      let h = @string.parse_double(h_str) catch { _ => -1.0 }
+      if w > 0.0 && h > 0.0 {
+        Some((w, h))
+      } else {
+        None
+      }
+    }
+    None => None
+  }
+}
+
+///|
+/// Parse `<count>:<width>` or `<width>` holding tab CLI specification.
+pub fn parse_tabs_spec(s : String, tab_spacing : Double) -> TabConfig {
+  match split_pair(s, ":") {
+    Some((cnt_str, width_str)) => {
+      let count = @string.parse_int(cnt_str) catch { _ => 0 }
+      let width = @string.parse_double(width_str) catch { _ => 0.0 }
+      default_tab_config(
+        tab_count=count,
+        tab_spacing_mm=tab_spacing,
+        tab_width_mm=width,
+      )
+    }
+    None => {
+      let width = @string.parse_double(s) catch { _ => 0.0 }
+      default_tab_config(
+        tab_count=0,
+        tab_spacing_mm=tab_spacing,
+        tab_width_mm=width,
+      )
+    }
+  }
+}
+
+///|
+/// Parse `<spacing>:<angle>` or `<spacing>` hatch CLI specification.
+pub fn parse_hatch_spec(s : String, cross_hatch : Bool) -> HatchConfig {
+  match split_pair(s, ":") {
+    Some((sp_str, ang_str)) => {
+      let sp = @string.parse_double(sp_str) catch { _ => 2.0 }
+      let ang = @string.parse_double(ang_str) catch { _ => 0.0 }
+      default_hatch_config(
+        spacing_mm=if sp > 0.0 { sp } else { 2.0 },
+        angle_deg=ang,
+        cross_hatch~,
+      )
+    }
+    None => {
+      let sp = @string.parse_double(s) catch { _ => 2.0 }
+      default_hatch_config(
+        spacing_mm=if sp > 0.0 { sp } else { 2.0 },
+        angle_deg=0.0,
+        cross_hatch~,
+      )
+    }
+  }
+}
+
+///|
 /// Progressive-disclosure agent usage guide (`moonlaser skill`), inspired by ego-browser.
 pub fn agent_skill_guide() -> String {
   let sb = StringBuilder()

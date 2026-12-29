@@ -578,3 +578,29 @@ test "run_cam_pipeline chains nesting, hatch, tabs, thermal, and job report" {
   let json = @moonlaser.build_job_report_json(out.job_report)
   assert_true(json.contains("\"tab_count\": 4"))
 }
+
+///|
+test "CLI flag parsers handle nest dims, tabs spec, and hatch spec" {
+  match @moonlaser.parse_nest_dims("300x200") {
+    Some((w, h)) => {
+      assert_eq(w, 300.0)
+      assert_eq(h, 200.0)
+    }
+    None => fail("failed to parse 300x200")
+  }
+  assert_true(@moonlaser.parse_nest_dims("invalid") is None)
+
+  let t1 = @moonlaser.parse_tabs_spec("4:1.5", 40.0)
+  assert_eq(t1.tab_count, 4)
+  assert_eq(t1.tab_width_mm, 1.5)
+
+  let t2 = @moonlaser.parse_tabs_spec("0.8", 40.0)
+  assert_eq(t2.tab_count, 0)
+  assert_eq(t2.tab_width_mm, 0.8)
+  assert_eq(t2.tab_spacing_mm, 40.0)
+
+  let h1 = @moonlaser.parse_hatch_spec("2.5:45", true)
+  assert_eq(h1.spacing_mm, 2.5)
+  assert_eq(h1.angle_deg, 45.0)
+  assert_true(h1.cross_hatch)
+}
