@@ -1,17 +1,24 @@
 # moonlaser
 
-**Pure MoonBit Laser-Cut & Pen-Plotter Vector Path Optimizer, Physical Unit Scaler, and Kerf Compensation Engine**
+**Pure MoonBit Industrial Laser-Cut & Pen-Plotter CAM Suite**
 
-`moonlaser` converts CAD/SVG vector drawings (with `mm`, `cm`, `in`, `pt`, `pc`, `px`, `viewBox`, and `preserveAspectRatio` scaling) into physically accurate millimeter toolpaths and validated `G21` GRBL G-code. The core library has **zero external dependencies and zero FFI** (pure `moonbitlang/core`), targeting `native`, `wasm`, `wasm-gc`, and `js`.
+`moonlaser` converts CAD/SVG/DXF vector drawings (supporting `mm`, `cm`, `in`, `pt`, `pc`, `px`, `viewBox`, `preserveAspectRatio`, and AutoCAD `$INSUNITS`) into physically accurate millimeter toolpaths, 2D auto-nested sheets, micro-bridged parts, scanline cross-hatch infills, thermally dispersed cut schedules, validated `G21` GRBL G-code, and `40 u/mm` HPGL plotter output. The core library has **zero external dependencies and zero FFI** (pure `moonbitlang/core`), targeting `native`, `wasm`, `wasm-gc`, and `js`.
 
 ---
 
-## Why `moonlaser`?
+## Industrial CAM Pipeline Architecture
 
-1. **Physical SVG-to-mm dimensional accuracy** — CAD/Inkscape/Illustrator exports mix `mm`, `cm`, `in`, `pt`, `px`, non-zero `viewBox` origins, and viewport scaling (`width="100mm" viewBox="0 0 200 160"`). `moonlaser` maps every root & element coordinate into true physical millimeters before kerf offsetting and `G21` G-code generation, and exports `mm`-tagged SVGs for lossless round-trips.
-2. **Double-cut shared seams burn material** — Adjacent laser-cut panels share edges, causing the laser head to cut the same seam twice.
-3. **Missing kerf compensation ruins press-fits** — Outer contours expand (`+kerf/2`) and inner holes contract (`-kerf/2`) in physical mm so finished parts match nominal CAD dimensions.
-4. **Wrong cut order & excessive rapid travel (`G0`)** — Enforces strict **Inside-First** ordering (holes cut before enclosing outer contours) and TSP path sorting to cut air-travel moves by 26%–58%.
+```mermaid
+flowchart LR
+  In["SVG / DXF Input"] --> Clean["Dedup + Occlude + Line Merge"]
+  Clean --> Kerf["Physical-mm Kerf Offset"]
+  Kerf --> Nest["2D BLF Auto-Nesting (0/90/180/270)"]
+  Nest --> Hatch["Even-Odd Scanline & Cross-Hatch"]
+  Hatch --> Tabs["Holding Tabs / Micro-Bridges"]
+  Tabs --> Order["Thermal Cooling or Inside-First TSP"]
+  Order --> Lead["Waste-Side Pierce Lead-In"]
+  Lead --> Out["GRBL G21 G-Code / HPGL / DXF / SVG / JobReport JSON"]
+```
 
 ---
 
@@ -20,20 +27,39 @@
 | Module | Purpose |
 | --- | --- |
 | [geom.mbt](geom.mbt) | 2D geometry kernel: signed area, winding normalization, winding-number point-in-ring, segment intersection, Douglas-Peucker simplification |
-| [svg.mbt](svg.mbt) | Physical-mm SVG parser (`mm`/`cm`/`in`/`pt`/`pc`/`px`, `viewBox`, `preserveAspectRatio`, `--dpi`, `--unit-mm`, `<path>` `M/m/L/l/H/h/V/v/Z/z/C/c/Q/q/S/s/T/t/A/a`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, nested `<g transform>`) + `mm`-unit SVG & visual overlay SVG exporter |
+| [svg.mbt](svg.mbt) | Physical-mm SVG parser (`mm`/`cm`/`in`/`pt`/`pc`/`px`, `viewBox`, `preserveAspectRatio`, `--dpi`, `--unit-mm`, full `<path>` incl. `A/a` elliptical arcs, nested `<g transform>`) + `mm`-unit SVG & visual overlay SVG exporter |
 | [dxf.mbt](dxf.mbt) | AutoCAD R12/R2000 ASCII DXF parser (`$INSUNITS` `in`/`mm`/`cm`/`m`, `LINE`, `LWPOLYLINE`/`POLYLINE` with bulge `42` arcs, `CIRCLE`, `ARC`) & Y-up `mm` exporter |
 | [hpgl.mbt](hpgl.mbt) | Standard `40 units/mm` HPGL (`.plt`) pen-plotter exporter (`IN;`, `SP<n>;`, `PUx,y;`, `PDx,y;`) + bounding-box & travel validator |
-| [cam.mbt](cam.mbt) | Industrial CAM kernel: waste-side pierce `apply_lead_in`, multi-layer `Score`→`Cut` & Z-stepdown `to_multilayer_gcode`, and trapezoidal-acceleration `estimate_job_time` |
 | [dedup.mbt](dedup.mbt) | Collinear shared-edge deduplication via canonical line normalization + 1D interval merging + segment re-chaining |
-| [offset.mbt](offset.mbt) | Nesting role classification, physical-mm kerf compensation with `trim_ring_self_intersections` for concave pockets, and micro-bridge tab insertion |
+| [offset.mbt](offset.mbt) | Nesting role classification and physical-mm kerf compensation with `trim_ring_self_intersections` for concave pockets |
 | [occlude.mbt](occlude.mbt) | Painter's-order hidden-line removal (segment-vs-polygon boolean subtraction) |
-| [optimize.mbt](optimize.mbt) | Endpoint tolerance `line_merge`, strict **Inside-First** topological ordering + closed-loop entry vertex rotation + reversible Nearest-Neighbor + dependency-safe 2-opt refinement |
+| [optimize.mbt](optimize.mbt) | Endpoint tolerance `line_merge`, strict **Inside-First** topological ordering + closed-loop entry vertex rotation + dependency-safe 2-opt refinement |
+| [nesting.mbt](nesting.mbt) | Multi-sheet 2D Bottom-Left-Fill (BLF) auto-nesting (`0/90/180/270` rotations, `spacing_mm` clearance, polygon-level interlocking overlap checks, `utilization_pct`) |
+| [tabs.mbt](tabs.mbt) | Perimeter micro-bridge holding tab splitter (`tab_count` or `tab_spacing_mm`, exact `tab_width_mm` gaps preserving ring winding and seam continuity) |
+| [thermal.mbt](thermal.mbt) | Thermal-aware cut sequence optimizer (`order_cuts_thermal`) enforcing `min_cooling_dist_mm` centroid jumps while respecting Inside-First constraints |
+| [hatch.mbt](hatch.mbt) | Arbitrary-angle polygon scanline hatching (`hatch_polygon_with_holes`) with hole subtraction (even-odd parity), `--cross-hatch` orthogonal pass, and zig-zag traversal |
+| [cam.mbt](cam.mbt) | Industrial CAM primitives: waste-side pierce `apply_lead_in`, multi-layer `Score`→`Cut` & Z-stepdown `to_multilayer_gcode`, and trapezoidal-acceleration `estimate_job_time` |
+| [profiles.mbt](profiles.mbt) | Built-in machine presets (`diode_10w`, `co2_60w`, `axidraw_v3`, `fiber_20w`) and deterministic `JobReport` JSON builder (`build_job_report_json`) |
 | [gcode.mbt](gcode.mbt) | Standard GRBL `G21` mm G-code emitter (`G90`, `M3 S<power>`, `M5`, `G0`, `G1`) + structural safety & cutting bounding-box (`cut_width x cut_height` mm) validator |
-| [cmd/main/main.mbt](cmd/main/main.mbt) | Full CLI (`optimize`, `dedup`, `kerf`, `occlude`, `gcode`, `benchmark`, `--json`, `--dpi`, `--unit-mm`, and `ego-browser`-style `skill` guide + single-line status footer) |
+| [moonlaser.mbt](moonlaser.mbt) | Unified `run_cam_pipeline` facade, reporting helpers, built-in benchmarks, and `agent_skill_guide` |
+| [cmd/main/main.mbt](cmd/main/main.mbt) | Full CLI (`optimize`, `dedup`, `kerf`, `occlude`, `gcode`, `profiles`, `benchmark`, `skill`) |
 
 ---
 
-## Measured Benchmarks & Dimensional Checks (`moon run cmd/main -- benchmark`)
+## Built-In Machine Profiles (`moon run cmd/main -- profiles`)
+
+| Profile | Machine Kind | Feed Rate | Travel Rate | Power (`S`) | Default Kerf | Passes / Stepdown |
+| --- | --- | --- | --- | --- | --- | --- |
+| `diode_10w` | `laser_diode` | `420 mm/min` | `3000 mm/min` | `850` | `0.15 mm` | `1` / `0 mm` |
+| `co2_60w` | `laser_co2` | `1200 mm/min` | `4500 mm/min` | `780` | `0.20 mm` | `1` / `0 mm` |
+| `axidraw_v3` | `pen_plotter` | `2400 mm/min` | `4800 mm/min` | `0` | `0.0 mm` | `1` / `0 mm` |
+| `fiber_20w` | `laser_fiber` | `1800 mm/min` | `6000 mm/min` | `950` | `0.05 mm` | `3` / `0.15 mm` |
+
+---
+
+## Measured Benchmarks & Shapely Oracle Matrix
+
+### Built-in Benchmarks (`moon run cmd/main -- benchmark`)
 
 | Fixture | Physical Size / Scale | Pipeline | Cut Length | Dedup Saved | Rapid Travel (`G0`) | Inside-First |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -43,10 +69,18 @@
 | `examples/arc_bracket.svg` | `220 x 160 mm` (`1 mm/u`) | `A`-arcs + `kerf 0.2mm` + `inside-first` | `1061.386 mm` | `0` | `814.854 -> 460.312 mm` (**-43.51%**) | `true` |
 | `examples/scaled_viewbox_part.svg` | `100 x 80 mm` (`viewBox 200x160`, `0.5 mm/u`) | `kerf 0.2mm` + `inside-first` | `472.114 mm` | `0` | `314.521 -> 186.397 mm` (**-40.736%**) | `true` |
 
-End-to-end physical G-code verification (`--kerf 0.2 --gcode`):
-- `examples/scaled_viewbox_part.svg` (outer `160x120 u` = `80.0x60.0 mm`): verified `G21` cut bounding box `cut_box = 80.2 x 60.2 mm`.
-- `examples/imperial_inch_plate.svg` (`4in x 3in` = `101.6 x 76.2 mm`, outer `3in x 2in` = `76.2 x 50.8 mm`): verified `G21` cut bounding box `cut_box = 76.4 x 51 mm` (`-25.994%` travel).
-- **Independent Python `shapely` & G-code Oracle (`python scripts/oracle_verify.py`)**: verifies all 6 `examples/*.svg` fixtures, 5-unit equivalent inputs (`mm`/`cm`/`in`/`pt`/`px @ 96 DPI`), DXF R12 & HPGL `40u/mm` round-trips, concave narrow-slot `kerf=4.0mm` self-intersection trimming (`shapely.is_simple=True`), waste-side pierce `lead-in` placement, balanced `M3`/`M5` laser states, and strict `shapely.Polygon.contains` Inside-First order across all 23 nested pairs.
+### Independent Python `shapely` & G-Code Oracle (`python scripts/oracle_verify.py`)
+
+| Oracle Check | Verified Invariant |
+| --- | --- |
+| 6 `examples/*.svg` CAD fixtures | G21/G90/M3/M5/M2 safety, exact physical `cut_box`, `G1` cut-length parity, and strict `shapely.Polygon.contains` Inside-First order |
+| 5-unit physical equivalence | `mm`, `cm`, `in`, `pt`, `px @ 96 DPI` produce identical `50.20 x 30.20 mm` cut boxes and `200.00 mm` `G1` length |
+| DXF R12 & HPGL `40 u/mm` round-trip | Imperial SVG → R12 DXF → G-code preserves `76.40 x 51.00 mm`; HPGL emits valid `IN;`, `SP1;`, `PU0,0;SP0;` |
+| Concave kerf trim & waste-side lead-in | `kerf=4.0mm` on narrow concave slot passes `shapely.is_simple`; lead-in pierces inside waste holes and outside outer contours |
+| 2D BLF Auto-Nesting (`--nest 160x80 --spacing 4`) | All placed parts strictly inside `[0, 160] x [0, 80]`, zero pairwise overlap area, `>= 4.0mm` clearance |
+| Holding Tabs (`--tabs 4:2.5`) | Exact 4 open segments, `2.50mm` gap width per bridge, `310.0mm` total `G1` length |
+| Scanline Cross-Hatch (`--hatch 5.0:30 --cross-hatch`) | All 52 infill segment samples strictly inside `outer - hole`, orthogonal `30°` & `120°` passes |
+| Thermal Ordering & `JobReport` JSON (`--thermal 80 --profile co2_60w`) | `0` cooling violations, `140.00mm` min centroid jump, valid JSON report with timing & profile metadata |
 
 ---
 
@@ -58,41 +92,42 @@ moonc v1.0.0-rc2+ca74ebe6d (2026-12-04)
 moonrun 0.1.20261207 (454d7df 2026-12-07)
 ```
 
-All 25/25 unit tests and builds pass under `--deny-warn --target all` (`wasm`, `wasm-gc`, `js`, `native`).
+All 40/40 unit tests and builds pass under `--deny-warn --target all` (`wasm`, `wasm-gc`, `js`, `native`).
 
 ---
 
 ## Quick Start
 
-### 1. Run tests & built-in benchmarks
+### 1. Run tests, format checks & built-in benchmarks
 ```bash
+moon fmt --check
 moon check --deny-warn --target all
 moon test --deny-warn --target all
 moon build --target all
 moon run cmd/main -- benchmark
+moon run cmd/main -- profiles
 ```
 
-### 2. Optimize scaled or imperial SVGs into mm SVG & GRBL G-code
+### 2. Full industrial CAM workflow examples
 ```bash
-moon run cmd/main -- optimize examples/scaled_viewbox_part.svg \
-  --kerf 0.2 \
-  --out out/scaled_opt.svg \
-  --visual out/scaled_vis.svg \
-  --gcode out/scaled.gcode
-
-moon run cmd/main -- optimize examples/imperial_inch_plate.svg \
-  --kerf 0.2 \
-  --out out/inch_opt.svg \
-  --gcode out/inch.gcode
-
+# Auto-nest parts onto a 300x200mm acrylic sheet with 4mm spacing, CO2 60W preset, tabs, thermal dispersion & JSON report
 moon run cmd/main -- optimize examples/mechanical_gasket.svg \
-  --kerf 0.2 --tabs 0.8 --tab-spacing 40 \
-  --out out/gasket_opt.svg \
-  --gcode out/gasket.gcode
-```
+  --profile co2_60w \
+  --nest 300x200 --spacing 4 \
+  --tabs 4:1.5 \
+  --thermal 60 \
+  --out out/nested.svg \
+  --gcode out/nested.gcode \
+  --report out/job_report.json
 
-### 3. Progressive-disclosure Agent CLI guide
-```bash
+# Generate 45-degree cross-hatch pen-plotter infill for AxiDraw V3 in HPGL
+moon run cmd/main -- optimize examples/scaled_viewbox_part.svg \
+  --profile axidraw_v3 \
+  --hatch 2.5:45 --cross-hatch \
+  --hpgl out/plot.plt \
+  --report out/plot_report.json
+
+# Run progressive-disclosure CLI usage guide
 moon run cmd/main -- skill
 ```
 
