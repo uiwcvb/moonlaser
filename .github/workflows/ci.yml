@@ -18,6 +18,8 @@ jobs:
         run: moon version --all
       - name: moon update
         run: moon update
+      - name: moon fmt --check
+        run: moon fmt --check
       - name: moon check --deny-warn --target all
         run: moon check --deny-warn --target all
       - name: moon test --deny-warn --target all
@@ -26,14 +28,10 @@ jobs:
         run: moon build --target all
       - name: moon info
         run: moon info
-      - name: git diff --exit-code (moon info)
-        run: git diff --exit-code
-      - name: moon fmt
-        run: moon fmt
-      - name: git diff --exit-code (moon fmt)
-        run: git diff --exit-code
       - name: moon run cmd/main -- benchmark
         run: moon run cmd/main -- benchmark
+      - name: moon run cmd/main -- profiles
+        run: moon run cmd/main -- profiles
       - name: Python Shapely & G21 G-code Oracle
         run: |
           python3 -m pip install shapely

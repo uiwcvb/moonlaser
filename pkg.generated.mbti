@@ -12,17 +12,25 @@ pub fn abs_d(Double) -> Double
 
 pub fn agent_skill_guide() -> String
 
+pub fn apply_holding_tabs(Polyline, TabConfig) -> TabbedPath
+
 pub fn apply_kerf_to_doc(Document, Double) -> Document
 
 pub fn apply_lead_in(Document, Double, angle_deg? : Double) -> Document
 
 pub fn apply_tabs_to_doc(Document, Double, Double) -> Document
 
+pub fn apply_tabs_to_paths(Array[Polyline], TabConfig) -> (Array[Polyline], Int32)
+
 pub fn bbox_contains_point(BBox, Point, Double) -> Bool
 
 pub fn bbox_of_points(Array[Point]) -> BBox?
 
 pub fn bbox_overlaps(BBox, BBox, Double) -> Bool
+
+pub fn build_job_report(String, Document, machine_profile? : String, feed_rate? : Double, travel_rate? : Double, accel_mm_s2? : Double, passes? : Int32, nesting_sheets? : Int32, nesting_utilization_pct? : Double, tab_count? : Int32, hatch_segments? : Int32, thermal_min_step_mm? : Double, thermal_violations? : Int32) -> JobReport
+
+pub fn build_job_report_json(JobReport) -> String
 
 pub fn chain_segments(Array[(Segment, String, PathRole)], Double) -> Array[Polyline]
 
@@ -34,13 +42,21 @@ pub fn cross(Double, Double, Double, Double) -> Double
 
 pub fn deduplicate_shared_edges(Document, eps? : Double) -> (Document, DedupStats)
 
+pub fn default_cam_pipeline_config() -> CamPipelineConfig
+
 pub fn default_gcode_config() -> GCodeConfig
+
+pub fn default_hatch_config(spacing_mm? : Double, angle_deg? : Double, cross_hatch? : Bool, inset_mm? : Double, zigzag? : Bool, layer? : String) -> HatchConfig
 
 pub fn default_hpgl_config() -> HpglConfig
 
 pub fn default_layer_process(ProcessKind) -> LayerProcess
 
 pub fn default_optimize_config() -> OptimizeConfig
+
+pub fn default_sheet_spec(width_mm? : Double, height_mm? : Double, spacing_mm? : Double, allow_rotations? : Bool) -> SheetSpec
+
+pub fn default_tab_config(tab_count? : Int32, tab_spacing_mm? : Double, tab_width_mm? : Double, outer_only? : Bool) -> TabConfig
 
 pub fn dist(Point, Point) -> Double
 
@@ -51,6 +67,8 @@ pub fn dot(Double, Double, Double, Double) -> Double
 pub fn ensure_winding(Array[Point], Bool) -> Array[Point]
 
 pub fn estimate_job_time(Document, feed_rate? : Double, travel_rate? : Double, accel_mm_s2? : Double, passes? : Int32) -> JobTimeEstimate
+
+pub fn evaluate_thermal_stats(Array[Polyline], Double) -> ThermalStats
 
 pub fn export_dxf(Document) -> String
 
@@ -64,6 +82,16 @@ pub fn format_report(String, OptimizeReport) -> String
 
 pub fn format_status_line(String, OptimizeReport) -> String
 
+pub fn generate_doc_hatch_lines(Document, HatchConfig) -> (Array[Polyline], Int32)
+
+pub fn generate_hatch_lines(Array[Point], HatchConfig) -> Array[Polyline]
+
+pub fn get_machine_profile(String) -> MachineProfile?
+
+pub fn group_doc_into_parts(Document) -> Array[Array[Polyline]]
+
+pub fn hatch_polygon_with_holes(Polygon, HatchConfig) -> Array[Polyline]
+
 pub fn insert_tabs(Polyline, Double, Double) -> Array[Polyline]
 
 pub fn kerf_offset_ring(Array[Point], Double, miter_limit? : Double) -> Array[Point]
@@ -72,17 +100,31 @@ pub fn line_merge(Array[Polyline], tol? : Double) -> Array[Polyline]
 
 pub fn line_sort(Array[Polyline], start_point? : Point, inside_first? : Bool) -> Array[Polyline]
 
+pub fn list_machine_profiles() -> Array[MachineProfile]
+
 pub fn max_d(Double, Double) -> Double
 
 pub fn min_d(Double, Double) -> Double
 
+pub fn nest_document_blf(Document, SheetSpec) -> NestingResult
+
+pub fn nest_parts_blf(Array[Array[Polyline]], SheetSpec) -> NestingResult
+
 pub fn optimize_document(Document, OptimizeConfig) -> (Document, OptimizeReport)
 
+pub fn order_cuts_thermal(Array[Polyline], Double, inside_first? : Bool, start_point? : Point) -> (Array[Polyline], ThermalStats)
+
 pub fn parse_dxf(String, circle_segments? : Int32, default_unit_mm? : Double) -> Document
+
+pub fn parse_hatch_spec(String, Bool) -> HatchConfig
+
+pub fn parse_nest_dims(String) -> (Double, Double)?
 
 pub fn parse_svg(String, circle_segments? : Int32, bezier_tol? : Double, dpi? : Double, user_unit_mm? : Double) -> Document
 
 pub fn parse_svg_path_d(String, String, bezier_tol? : Double) -> Array[Polyline]
+
+pub fn parse_tabs_spec(String, Double) -> TabConfig
 
 pub fn point_in_ring(Point, Array[Point]) -> Bool
 
@@ -93,6 +135,8 @@ pub fn point_on_segment(Point, Point, Point, Double) -> Bool
 pub fn point_strictly_in_ring(Point, Array[Point], Double) -> Bool
 
 pub fn point_to_segment_dist(Point, Point, Point) -> Double
+
+pub fn polyline_centroid(Polyline) -> Point
 
 pub fn polyline_length(Polyline) -> Double
 
@@ -109,6 +153,8 @@ pub fn reverse_points(Array[Point]) -> Array[Point]
 pub fn ring_interior_probe(Array[Point]) -> Point?
 
 pub fn run_builtin_benchmarks() -> Array[(String, OptimizeReport)]
+
+pub fn run_cam_pipeline(String, Document, CamPipelineConfig) -> CamPipelineOutcome
 
 pub fn segment_intersection_t(Point, Point, Point, Point, Double) -> Double?
 
@@ -145,6 +191,34 @@ pub(all) struct BBox {
   min_y : Double
   max_x : Double
   max_y : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CamPipelineConfig {
+  optimize : OptimizeConfig
+  nest_sheet : SheetSpec?
+  tab_cfg : TabConfig?
+  hatch_cfg : HatchConfig?
+  thermal_min_dist_mm : Double
+  lead_in_mm : Double
+  profile_name : String
+  feed_rate : Double
+  travel_rate : Double
+  laser_power : Int32
+  accel_mm_s2 : Double
+  passes : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CamPipelineOutcome {
+  primary_doc : Document
+  sheets : Array[Document]
+  optimize_report : OptimizeReport
+  job_report : JobReport
+  nesting_result : NestingResult?
+  thermal_stats : ThermalStats
+  tab_count : Int32
+  hatch_segments : Int32
 }
 
 #derive(Eq, @debug.Debug)
@@ -194,6 +268,23 @@ pub(all) struct GCodeStats {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct HatchConfig {
+  spacing_mm : Double
+  angle_deg : Double
+  pattern : HatchPattern
+  cross_hatch : Bool
+  inset_mm : Double
+  zigzag : Bool
+  layer : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HatchPattern {
+  Parallel
+  CrossHatch
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct HpglConfig {
   units_per_mm : Double
   flip_y : Bool
@@ -208,6 +299,28 @@ pub(all) struct HpglStats {
   pen_down_mm : Double
   cut_width_mm : Double
   cut_height_mm : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct JobReport {
+  job_name : String
+  machine_profile : String
+  bbox_min_x : Double
+  bbox_min_y : Double
+  bbox_max_x : Double
+  bbox_max_y : Double
+  width_mm : Double
+  height_mm : Double
+  path_count : Int32
+  cut_length_mm : Double
+  travel_length_mm : Double
+  estimated_time_s : Double
+  nesting_sheets : Int32
+  nesting_utilization_pct : Double
+  tab_count : Int32
+  hatch_segments : Int32
+  thermal_min_step_mm : Double
+  thermal_violations : Int32
 }
 
 #derive(Eq, @debug.Debug)
@@ -227,6 +340,40 @@ pub(all) struct LayerProcess {
   laser_power : Int32
   passes : Int32
   stepdown_mm : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MachineProfile {
+  name : String
+  description : String
+  machine_kind : String
+  feed_rate : Double
+  travel_rate : Double
+  laser_power : Int32
+  default_kerf_mm : Double
+  stepdown_mm : Double
+  accel_mm_s2 : Double
+  passes : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NestedPart {
+  part_index : Int32
+  sheet_index : Int32
+  rotation_deg : Int32
+  offset_x : Double
+  offset_y : Double
+  placed_polylines : Array[Polyline]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NestingResult {
+  sheet : SheetSpec
+  sheet_count : Int32
+  placed_parts : Array[NestedPart]
+  unplaced_indices : Array[Int32]
+  utilization_pct : Double
+  sheets : Array[Document]
 }
 
 #derive(Eq, @debug.Debug)
@@ -301,6 +448,39 @@ pub(all) enum ProcessKind {
 pub(all) struct Segment {
   a : Point
   b : Point
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetSpec {
+  width_mm : Double
+  height_mm : Double
+  spacing_mm : Double
+  allow_rotations : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TabConfig {
+  tab_count : Int32
+  tab_spacing_mm : Double
+  tab_width_mm : Double
+  outer_only : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TabbedPath {
+  segments : Array[Polyline]
+  tab_centers : Array[Point]
+  tab_count : Int32
+  total_gap_mm : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ThermalStats {
+  path_count : Int32
+  min_step_dist : Double
+  avg_step_dist : Double
+  violations : Int32
+  min_cooling_dist_mm : Double
 }
 
 // Type aliases
