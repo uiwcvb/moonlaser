@@ -533,3 +533,48 @@ test "4-level nested contours alternate kerf sign and enforce strict inside-firs
     None => fail("missing depth-0 bbox")
   }
 }
+
+///|
+test "run_cam_pipeline chains nesting, hatch, tabs, thermal, and job report" {
+  let svg =
+    #|<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">
+    #|  <rect x="10" y="10" width="40" height="30" />
+    #|  <rect x="130" y="10" width="40" height="30" />
+    #|</svg>
+  let raw = @moonlaser.parse_svg(svg)
+  let base = @moonlaser.default_cam_pipeline_config()
+  let prof = match @moonlaser.get_machine_profile("co2_60w") {
+    Some(p) => p
+    None => fail("missing co2_60w")
+  }
+  let cfg : @moonlaser.CamPipelineConfig = {
+    ..base,
+    optimize: { ..base.optimize, kerf_width: prof.default_kerf_mm, },
+    nest_sheet: Some(
+      @moonlaser.default_sheet_spec(
+        width_mm=200.0,
+        height_mm=100.0,
+        spacing_mm=5.0,
+      ),
+    ),
+    tab_cfg: Some(@moonlaser.default_tab_config(tab_count=2, tab_width_mm=2.0)),
+    hatch_cfg: Some(
+      @moonlaser.default_hatch_config(spacing_mm=5.0, angle_deg=0.0),
+    ),
+    thermal_min_dist_mm: 40.0,
+    profile_name: prof.name,
+    feed_rate: prof.feed_rate,
+    travel_rate: prof.travel_rate,
+    laser_power: prof.laser_power,
+    accel_mm_s2: prof.accel_mm_s2,
+  }
+  let out = @moonlaser.run_cam_pipeline("panel_job", raw, cfg)
+  assert_eq(out.job_report.machine_profile, "co2_60w")
+  assert_eq(out.job_report.nesting_sheets, 1)
+  assert_true(out.job_report.nesting_utilization_pct > 10.0)
+  assert_eq(out.tab_count, 4)
+  assert_true(out.hatch_segments >= 12)
+  assert_true(out.primary_doc.polylines.length() > 4)
+  let json = @moonlaser.build_job_report_json(out.job_report)
+  assert_true(json.contains("\"tab_count\": 4"))
+}

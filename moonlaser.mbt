@@ -55,18 +55,278 @@ pub fn format_status_line(cmd : String, r : OptimizeReport) -> String {
 }
 
 ///|
+/// High-level industrial CAM pipeline configuration combining cleanup, kerf, nesting,
+/// hatching, holding tabs, thermal sequencing, lead-in, and machine profile presets.
+#derive(Eq, @debug.Debug)
+pub(all) struct CamPipelineConfig {
+  optimize : OptimizeConfig
+  nest_sheet : SheetSpec?
+  tab_cfg : TabConfig?
+  hatch_cfg : HatchConfig?
+  thermal_min_dist_mm : Double
+  lead_in_mm : Double
+  profile_name : String
+  feed_rate : Double
+  travel_rate : Double
+  laser_power : Int32
+  accel_mm_s2 : Double
+  passes : Int32
+}
+
+///|
+pub fn default_cam_pipeline_config() -> CamPipelineConfig {
+  {
+    optimize: default_optimize_config(),
+    nest_sheet: None,
+    tab_cfg: None,
+    hatch_cfg: None,
+    thermal_min_dist_mm: 0.0,
+    lead_in_mm: 0.0,
+    profile_name: "custom",
+    feed_rate: 600.0,
+    travel_rate: 3000.0,
+    laser_power: 800,
+    accel_mm_s2: 500.0,
+    passes: 1,
+  }
+}
+
+///|
+/// Complete output of the industrial CAM pipeline.
+#derive(Eq, @debug.Debug)
+pub(all) struct CamPipelineOutcome {
+  primary_doc : Document
+  sheets : Array[Document]
+  optimize_report : OptimizeReport
+  job_report : JobReport
+  nesting_result : NestingResult?
+  thermal_stats : ThermalStats
+  tab_count : Int32
+  hatch_segments : Int32
+}
+
+///|
+fn process_single_sheet_cam(
+  doc : Document,
+  cfg : CamPipelineConfig,
+) -> (Document, Int32, Int32, ThermalStats) {
+  let classified = classify_roles(doc.polylines)
+  let base_doc : Document = { ..doc, polylines: classified, }
+
+  let (hatch_lines, hatch_count) = match cfg.hatch_cfg {
+    Some(hc) => generate_doc_hatch_lines(base_doc, hc)
+    None => ([], 0)
+  }
+
+  let (tabbed_cuts, tab_count) = match cfg.tab_cfg {
+    Some(tc) => apply_tabs_to_paths(classified, tc)
+    None =>
+      if cfg.optimize.tab_width > 0.0 {
+        let tc = default_tab_config(
+          tab_count=0,
+          tab_spacing_mm=cfg.optimize.tab_spacing,
+          tab_width_mm=cfg.optimize.tab_width,
+          outer_only=true,
+        )
+        apply_tabs_to_paths(classified, tc)
+      } else {
+        (classified, 0)
+      }
+  }
+
+  let cuts_with_lead = if cfg.lead_in_mm > 1.0e-5 {
+    apply_lead_in({ ..base_doc, polylines: tabbed_cuts, }, cfg.lead_in_mm).polylines
+  } else {
+    tabbed_cuts
+  }
+
+  let (ordered_cuts, t_stats) = if cfg.thermal_min_dist_mm > 1.0e-5 {
+    order_cuts_thermal(
+      cuts_with_lead,
+      cfg.thermal_min_dist_mm,
+      inside_first=cfg.optimize.inside_first,
+      start_point=cfg.optimize.start_point,
+    )
+  } else {
+    let sorted = line_sort(
+      cuts_with_lead,
+      start_point=cfg.optimize.start_point,
+      inside_first=cfg.optimize.inside_first,
+    )
+    (sorted, evaluate_thermal_stats(sorted, 0.0))
+  }
+
+  // Execute hatch infill before cutting contours so parts remain anchored to the sheet
+  let combined : Array[Polyline] = Array(
+    capacity=hatch_lines.length() + ordered_cuts.length(),
+  )
+  for h in hatch_lines {
+    combined.push(h)
+  }
+  for c in ordered_cuts {
+    combined.push(c)
+  }
+  ({ ..base_doc, polylines: combined, }, tab_count, hatch_count, t_stats)
+}
+
+///|
+/// Execute the end-to-end industrial CAM pipeline on a parsed Document.
+pub fn run_cam_pipeline(
+  job_name : String,
+  raw_doc : Document,
+  cfg : CamPipelineConfig,
+) -> CamPipelineOutcome {
+  let raw_paths = raw_doc.polylines.length()
+  let raw_travel = total_travel_distance(
+    raw_doc.polylines,
+    cfg.optimize.start_point,
+  )
+
+  // Step 1: Cleanup & kerf compensation without splitting tabs/ordering yet
+  let pre_cfg : OptimizeConfig = {
+    ..cfg.optimize,
+    tab_width: 0.0,
+    inside_first: false,
+  }
+  let mut cur = raw_doc
+  if pre_cfg.occlude {
+    cur = remove_hidden_lines(cur, eps=pre_cfg.dedup_eps)
+  }
+  let mut dedup_removed : Int32 = 0
+  let mut dedup_saved = 0.0
+  if pre_cfg.dedup {
+    let (deduped, stats) = deduplicate_shared_edges(cur, eps=pre_cfg.dedup_eps)
+    cur = deduped
+    dedup_removed = stats.removed_segments
+    dedup_saved = stats.saved_length
+  }
+  let merged = if pre_cfg.merge_tol > 0.0 {
+    line_merge(cur.polylines, tol=pre_cfg.merge_tol)
+  } else {
+    cur.polylines
+  }
+  let simplified : Array[Polyline] = Array(capacity=merged.length())
+  for pl in merged {
+    let pts = if pre_cfg.simplify_tol > 0.0 {
+      simplify_points(pl.points, pre_cfg.simplify_tol)
+    } else {
+      pl.points
+    }
+    if (pl.closed && pts.length() >= 3) || (!pl.closed && pts.length() >= 2) {
+      simplified.push({ ..pl, points: pts, })
+    }
+  }
+  cur = { ..cur, polylines: simplified, }
+  if abs_d(pre_cfg.kerf_width) > 1.0e-9 {
+    cur = apply_kerf_to_doc(cur, pre_cfg.kerf_width)
+  } else {
+    cur = { ..cur, polylines: classify_roles(cur.polylines), }
+  }
+
+  // Step 2: Optional 2D BLF auto-nesting onto sheet(s)
+  let nest_res = match cfg.nest_sheet {
+    Some(spec) => Some(nest_document_blf(cur, spec))
+    None => None
+  }
+  let raw_sheets : Array[Document] = match nest_res {
+    Some(nr) =>
+      if nr.sheets.is_empty() {
+        [{ ..cur, polylines: [], }]
+      } else {
+        nr.sheets
+      }
+    None => [cur]
+  }
+
+  // Step 3: Per-sheet hatch, holding tabs, lead-in, and thermal/TSP sequencing
+  let processed_sheets : Array[Document] = Array(capacity=raw_sheets.length())
+  let mut total_tabs : Int32 = 0
+  let mut total_hatches : Int32 = 0
+  let mut primary_thermal = evaluate_thermal_stats([], cfg.thermal_min_dist_mm)
+  for idx = 0; idx < raw_sheets.length(); idx = idx + 1 {
+    let (s_doc, t_cnt, h_cnt, t_st) = process_single_sheet_cam(
+      raw_sheets[idx],
+      cfg,
+    )
+    processed_sheets.push(s_doc)
+    total_tabs += t_cnt
+    total_hatches += h_cnt
+    if idx == 0 {
+      primary_thermal = t_st
+    }
+  }
+
+  let primary_doc = processed_sheets[0]
+  let opt_travel = total_travel_distance(
+    primary_doc.polylines,
+    cfg.optimize.start_point,
+  )
+  let saved = max_d(0.0, raw_travel - opt_travel)
+  let pct = if raw_travel > 1.0e-9 { saved / raw_travel * 100.0 } else { 0.0 }
+  let optimize_report : OptimizeReport = {
+    canvas_width_mm: primary_doc.width,
+    canvas_height_mm: primary_doc.height,
+    unit_note: primary_doc.unit_note,
+    raw_paths,
+    optimized_paths: primary_doc.polylines.length(),
+    raw_travel,
+    optimized_travel: opt_travel,
+    travel_saved: saved,
+    travel_reduction_pct: pct,
+    cut_length: total_cut_length(primary_doc.polylines),
+    dedup_removed_segments: dedup_removed,
+    dedup_saved_length: dedup_saved,
+    pen_lifts_before: raw_paths,
+    pen_lifts_after: primary_doc.polylines.length(),
+    inside_first_ok: verify_inside_first(primary_doc.polylines),
+  }
+
+  let (nest_sheets, nest_util) = match nest_res {
+    Some(nr) => (nr.sheet_count, nr.utilization_pct)
+    None => (1, 0.0)
+  }
+  let job_report = build_job_report(
+    job_name,
+    primary_doc,
+    machine_profile=cfg.profile_name,
+    feed_rate=cfg.feed_rate,
+    travel_rate=cfg.travel_rate,
+    accel_mm_s2=cfg.accel_mm_s2,
+    passes=cfg.passes,
+    nesting_sheets=nest_sheets,
+    nesting_utilization_pct=nest_util,
+    tab_count=total_tabs,
+    hatch_segments=total_hatches,
+    thermal_min_step_mm=primary_thermal.min_step_dist,
+    thermal_violations=primary_thermal.violations,
+  )
+  {
+    primary_doc,
+    sheets: processed_sheets,
+    optimize_report,
+    job_report,
+    nesting_result: nest_res,
+    thermal_stats: primary_thermal,
+    tab_count: total_tabs,
+    hatch_segments: total_hatches,
+  }
+}
+
+///|
 /// Progressive-disclosure agent usage guide (`moonlaser skill`), inspired by ego-browser.
 pub fn agent_skill_guide() -> String {
   let sb = StringBuilder()
   sb.write_string("[moonlaser:skill] moonlaser usage guide v0.1.0\n\n")
-  sb.write_string("# moonlaser — Laser-Cut & Plotter Path Optimizer\n\n")
+  sb.write_string(
+    "# moonlaser — Industrial Laser-Cut & Plotter CAM Suite\n\n",
+  )
   sb.write_string("## Core workflow\n")
   sb.write_string(
     "Run one command per pass; every command prints a compact single-line status footer.\n\n",
   )
   sb.write_string("## Commands\n")
   sb.write_string(
-    "- `moonlaser optimize <in.svg> [--out <out.svg>] [--visual <vis.svg>] [--gcode <out.gcode>] [--kerf 0.2] [--tabs 0.8] [--tab-spacing 40] [--occlude] [--dpi 96] [--unit-mm <mm>]`\n",
+    "- `moonlaser optimize <in.svg|in.dxf> [--out <out.svg|out.dxf>] [--visual <vis.svg>] [--gcode <out.gcode>] [--hpgl <out.plt>] [--kerf 0.2] [--nest 300x200] [--spacing 2.0] [--tabs <count>:<width>] [--hatch <spacing>:<angle>] [--cross-hatch] [--thermal <min_dist>] [--profile <name>] [--report <out.json>] [--occlude] [--dpi 96] [--unit-mm <mm>]`\n",
   )
   sb.write_string(
     "- `moonlaser dedup <in.svg> [--out <out.svg>] [--eps 0.01]`  Remove shared overlapping cut lines.\n",
@@ -78,13 +338,16 @@ pub fn agent_skill_guide() -> String {
     "- `moonlaser occlude <in.svg> [--out <out.svg>]`             Hidden-line removal in SVG layer order.\n",
   )
   sb.write_string(
-    "- `moonlaser gcode <in.svg> [--out <out.gcode>] [--feed 600] [--travel 3000] [--power 800] [--passes 1]`\n",
+    "- `moonlaser gcode <in.svg> [--out <out.gcode>] [--profile co2_60w] [--feed 600] [--travel 3000] [--power 800] [--passes 1]`\n",
   )
   sb.write_string(
     "- `moonlaser benchmark`                                      Run built-in multi-fixture benchmarks.\n",
   )
   sb.write_string(
     "- `moonlaser skill`                                          Print this version-matched guide.\n\n",
+  )
+  sb.write_string(
+    "Profiles: `diode_10w`, `co2_60w`, `axidraw_v3`, `fiber_20w`.\n",
   )
   sb.write_string("[moonlaser:skill] end of guide v0.1.0\n")
   sb.to_string()
