@@ -1367,7 +1367,7 @@ pub fn parse_svg(
           }
           None => ()
         }
-      _ => ()
+      other => ignore(other)
     }
   }
   {

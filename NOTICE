@@ -1,0 +1,10 @@
+moonlaser (uiwcvb/moonlaser)
+Copyright 2026 uiwcvb
+
+This product includes software developed by uiwcvb under the Apache License,
+Version 2.0 (see LICENSE).
+
+No third-party source code is bundled or redistributed inside the core
+moonbit package. The optional verification script (`scripts/oracle_verify.py`,
+excluded from package distribution via `.moonignore`) compares MoonBit outputs
+against Python's `shapely` library at test/CI runtime only.

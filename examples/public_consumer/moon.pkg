@@ -1,0 +1,5 @@
+import {
+  "uiwcvb/moonlaser" @moonlaser,
+}
+
+pkgtype(kind: "executable")

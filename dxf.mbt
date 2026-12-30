@@ -346,7 +346,7 @@ pub fn parse_dxf(
       42 => if has_pending_vx { vbulge = parse_dxf_double_safe(val) }
       50 => start_deg = parse_dxf_double_safe(val)
       51 => end_deg = parse_dxf_double_safe(val)
-      _ => ()
+      other => ignore(other)
     }
   }
 

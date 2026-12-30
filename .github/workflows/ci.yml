@@ -1,38 +1,79 @@
-name: CI
+name: MoonBit CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [ main, master ]
   pull_request:
+    branches: [ main, master ]
 
 jobs:
-  check:
+  verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - name: Install MoonBit
-        run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
-          echo "$HOME/.moon/bin" >> $GITHUB_PATH
-      - name: moon version --all
-        run: moon version --all
-      - name: moon update
+      - uses: actions/checkout@v4
+
+      - name: Setup MoonBit
+        uses: moonbitlang/setup-moonbit@v1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Verify minimum moonc version (>= 1.0.0-rc3)
+        run: python tools/check-moonc-version.py
+
+      - name: Update registry cache
         run: moon update
-      - name: moon fmt --check
-        run: moon fmt --check
-      - name: moon check --deny-warn --target all
-        run: moon check --deny-warn --target all
-      - name: moon test --deny-warn --target all
-        run: moon test --deny-warn --target all
-      - name: moon build --target all
-        run: moon build --target all
-      - name: moon info
-        run: moon info
-      - name: moon run cmd/main -- benchmark
-        run: moon run cmd/main -- benchmark
-      - name: moon run cmd/main -- profiles
-        run: moon run cmd/main -- profiles
-      - name: Python Shapely & G21 G-code Oracle
+
+      - name: Check formatting and generated interfaces
         run: |
-          python3 -m pip install shapely
-          python3 scripts/oracle_verify.py
+          moon fmt --check
+          moon info --target wasm-gc
+          git diff --exit-code -- '*.mbti'
+
+      - name: Type-check all targets
+        run: moon check --target all --deny-warn
+
+      - name: Run debug tests across all targets
+        run: moon test --target all --deny-warn
+
+      - name: Run release tests across js, wasm-gc, and native
+        run: |
+          moon test --target js --release --deny-warn
+          moon test --target wasm-gc --release --deny-warn
+          moon test --target native --release --deny-warn
+
+      - name: Build release targets
+        run: |
+          moon build --target js --release --deny-warn
+          moon build --target wasm-gc --release --deny-warn
+          moon build --target native --release --deny-warn
+
+      - name: Verify CLI benchmarks, machine profiles, and skill guide
+        run: |
+          moon run cmd/main -- benchmark
+          moon run cmd/main -- profiles
+          moon run cmd/main -- skill
+
+      - name: Check package manifest exclusions
+        run: |
+          pkg_files="$(moon package --list)"
+          echo "$pkg_files"
+          echo "$pkg_files" | grep -Fx "LICENSE"
+          echo "$pkg_files" | grep -Fx "NOTICE"
+          echo "$pkg_files" | grep -Fx "SOURCES.md"
+          if echo "$pkg_files" | grep -E "^(examples/|scripts/|tools/|docs/)"; then
+            echo "Unexpected dev/example asset in moon package --list"
+            exit 1
+          fi
+
+      - name: Verify downstream public consumer example
+        run: |
+          cd examples/public_consumer
+          moon run .
+
+      - name: Run Shapely geometric & G-code/HPGL oracle suite
+        run: |
+          pip install shapely
+          python scripts/oracle_verify.py

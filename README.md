@@ -1,6 +1,10 @@
 # moonlaser
 
+[![mooncakes.io](https://img.shields.io/badge/mooncakes.io-uiwcvb%2Fmoonlaser-blue)](https://mooncakes.io/docs/uiwcvb/moonlaser)
+
 **Pure MoonBit Industrial Laser-Cut & Pen-Plotter CAM Suite**
+
+Package registry: [`https://mooncakes.io/docs/uiwcvb/moonlaser`](https://mooncakes.io/docs/uiwcvb/moonlaser) · Install via `moon add uiwcvb/moonlaser`
 
 `moonlaser` converts CAD/SVG/DXF vector drawings (supporting `mm`, `cm`, `in`, `pt`, `pc`, `px`, `viewBox`, `preserveAspectRatio`, and AutoCAD `$INSUNITS`) into physically accurate millimeter toolpaths, 2D auto-nested sheets, micro-bridged parts, scanline cross-hatch infills, thermally dispersed cut schedules, validated `G21` GRBL G-code, and `40 u/mm` HPGL plotter output. The core library has **zero external dependencies and zero FFI** (pure `moonbitlang/core`), targeting `native`, `wasm`, `wasm-gc`, and `js`.
 
@@ -87,25 +91,30 @@ flowchart LR
 ## Verified Toolchain & Targets
 
 ```text
-moon 0.1.20261207 (454d7df 2026-12-07)
-moonc v1.0.0-rc2+ca74ebe6d (2026-12-04)
-moonrun 0.1.20261207 (454d7df 2026-12-07)
+moon 0.1.20261218 (6ec65ea 2026-12-18)
+moonc v1.0.0-rc3+59b6157b9 (2026-12-22)
+moonrun 0.1.20261218 (6ec65ea 2026-12-18)
 ```
 
-All 40/40 unit tests and builds pass under `--deny-warn --target all` (`wasm`, `wasm-gc`, `js`, `native`).
+All 40/40 unit tests and builds pass under `--deny-warn --target all` (`wasm`, `wasm-gc`, `js`, `native`), and `--release` tests and builds pass across `js`, `wasm-gc`, and `native`.
 
 ---
 
 ## Quick Start
 
-### 1. Run tests, format checks & built-in benchmarks
+### 1. Run tests, release checks, consumer smoke & benchmarks
 ```bash
+python tools/check-moonc-version.py
 moon fmt --check
 moon check --deny-warn --target all
 moon test --deny-warn --target all
+moon test --target js --release --deny-warn
+moon test --target wasm-gc --release --deny-warn
+moon test --target native --release --deny-warn
 moon build --target all
 moon run cmd/main -- benchmark
 moon run cmd/main -- profiles
+(cd examples/public_consumer && moon run .)
 ```
 
 ### 2. Full industrial CAM workflow examples
@@ -133,6 +142,6 @@ moon run cmd/main -- skill
 
 ---
 
-## License
+## License & Attribution
 
-Apache-2.0 — see [LICENSE](LICENSE).
+Apache-2.0 — see [LICENSE](LICENSE), [NOTICE](NOTICE), and [SOURCES.md](SOURCES.md).
